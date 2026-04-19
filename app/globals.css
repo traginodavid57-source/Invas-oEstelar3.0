@@ -1,0 +1,72 @@
+@import "tailwindcss";
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Inter:wght@300;400;600&display=swap');
+
+@layer base {
+  :root {
+    --neon-cyan: #00f2ff;
+    --neon-purple: #bc13fe;
+    --glass: rgba(255, 255, 255, 0.05);
+    --glass-border: rgba(255, 255, 255, 0.12);
+  }
+}
+
+body {
+  background-color: #05020a;
+  color: #ffffff;
+  font-family: 'Inter', sans-serif;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+
+.font-orbitron {
+  font-family: 'Orbitron', sans-serif;
+}
+
+.glass {
+  background: var(--glass);
+  backdrop-filter: blur(15px);
+  border: 1px solid var(--glass-border);
+}
+
+.glass-panel {
+  background: var(--glass);
+  backdrop-filter: blur(15px);
+  border: 1px solid var(--glass-border);
+}
+
+.neon-shadow-cyan {
+  box-shadow: 0 0 15px rgba(0, 242, 255, 0.3);
+}
+
+.neon-text-cyan {
+  color: var(--neon-cyan);
+  text-shadow: 0 0 10px rgba(0, 242, 255, 0.5);
+}
+
+.neon-text-purple {
+  color: var(--neon-purple);
+  text-shadow: 0 0 10px rgba(188, 19, 254, 0.5);
+}
+
+.ship-gradient {
+  background: linear-gradient(180deg, #bc13fe 0%, #00f2ff 100%);
+}
+
+.progress-bar {
+  background: linear-gradient(90deg, var(--neon-purple), var(--neon-cyan));
+}
+
+.neon-text-primary {
+  background: linear-gradient(135deg, #00f2ff, #bc13fe, #00f2ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  text-shadow: 0 0 20px rgba(0, 242, 255, 0.8);
+}
+
+/* Hide scrollbar for profile/shop */
+::-webkit-scrollbar {
+  width: 0px;
+  background: transparent;
+}
