@@ -14,13 +14,13 @@ export default function AuthScreen() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
+  // 🔥 CORRIGIDO (sem loop infinito)
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (user) {
         console.log("Logado:", user.uid);
-      } else {
-        setLoading(false);
       }
+      setLoading(false); // sempre sai do loading
     });
 
     return () => unsubscribe();
@@ -75,7 +75,7 @@ export default function AuthScreen() {
     }
   };
 
-  // 🔥 LOADING COMPLETO
+  // 🔥 LOADING SIMPLES (igual anterior)
   if (loading) {
     return (
       <div
@@ -86,73 +86,35 @@ export default function AuthScreen() {
           justifyContent: "center",
           flexDirection: "column",
           background: "#05020a",
-          overflow: "hidden",
-          position: "relative",
-          color: "white",
+          color: "#00d2ff",
         }}
       >
-        <div className="stars" />
-
         <div
           style={{
-            fontSize: "60px",
+            fontSize: "70px",
             marginBottom: "20px",
-            animation: "spin 3s linear infinite",
-            zIndex: 2,
+            animation: "pulse 1.5s ease-in-out infinite",
           }}
         >
           🚀
         </div>
 
-        <p style={{ color: "#00d2ff", marginBottom: "20px", zIndex: 2 }}>
+        <p
+          style={{
+            fontSize: "18px",
+            letterSpacing: "2px",
+            opacity: 0.8,
+          }}
+        >
           Sincronizando...
         </p>
 
-        <div
-          style={{
-            width: "200px",
-            height: "10px",
-            background: "#111",
-            borderRadius: "10px",
-            overflow: "hidden",
-            zIndex: 2,
-          }}
-        >
-          <div className="loading-bar" />
-        </div>
-
         <style>
           {`
-            .stars {
-              position: absolute;
-              width: 200%;
-              height: 200%;
-              background: radial-gradient(white 1px, transparent 1px);
-              background-size: 20px 20px;
-              animation: moveStars 20s linear infinite;
-              opacity: 0.2;
-            }
-
-            @keyframes moveStars {
-              from { transform: translate(0, 0); }
-              to { transform: translate(-200px, -200px); }
-            }
-
-            @keyframes spin {
-              from { transform: rotate(0deg); }
-              to { transform: rotate(360deg); }
-            }
-
-            .loading-bar {
-              height: 100%;
-              background: linear-gradient(90deg, #00d2ff, #c084fc);
-              animation: loading 2s infinite;
-            }
-
-            @keyframes loading {
-              0% { width: 0%; }
-              50% { width: 80%; }
-              100% { width: 0%; }
+            @keyframes pulse {
+              0% { transform: scale(1); opacity: 0.7; }
+              50% { transform: scale(1.2); opacity: 1; }
+              100% { transform: scale(1); opacity: 0.7; }
             }
           `}
         </style>
@@ -160,7 +122,7 @@ export default function AuthScreen() {
     );
   }
 
-  // 🔥 TELA DE LOGIN
+  // 🔥 LOGIN
   return (
     <div
       style={{
