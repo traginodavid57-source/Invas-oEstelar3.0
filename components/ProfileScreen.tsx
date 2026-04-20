@@ -115,7 +115,21 @@ export default function ProfileScreen() {
           </div>
         </div>
 
-        <Button onClick={() => useGameStore.getState().logout()} variant="danger" className="mt-4">
+        <Button 
+          onClick={async () => {
+            try {
+              const { auth } = await import('@/lib/firebase');
+              const { signOut } = await import('firebase/auth');
+              await signOut(auth);
+              useGameStore.getState().logout();
+              window.location.reload(); 
+            } catch (error) {
+              console.error("Erro ao sair da conta:", error);
+            }
+          }} 
+          variant="danger" 
+          className="mt-4"
+        >
           Sair da Conta
         </Button>
       </div>
