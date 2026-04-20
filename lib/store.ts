@@ -19,6 +19,7 @@ export interface PlayerProfile {
   totalGames: number;
   enemiesDestroyed: number;
   coins: number;
+  role: "player" | "admin";
   unlockedSkins: string[];
   equippedSkin: string;
   settings: {
@@ -44,6 +45,7 @@ export const defaultProfile: PlayerProfile = {
   totalGames: 0,
   enemiesDestroyed: 0,
   coins: 0,
+  role: "player",
   unlockedSkins: ["basic"],
   equippedSkin: "basic",
   settings: {
@@ -173,6 +175,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   gainCoins: async (amount) => {
     const { profile, updateProfile } = get();
+    if (profile.role !== 'admin') return; 
     await updateProfile({ coins: profile.coins + amount });
   },
 
@@ -198,5 +201,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   })),
   setIsPaused: (val) => set({ isPaused: val }),
   setIsSettingsOpen: (val) => set({ isSettingsOpen: val }),
-  setIsAdminOpen: (val) => set({ isAdminOpen: val }),
+  setIsAdminOpen: (val) => {
+    if (val && get().profile.role !== 'admin') return;
+    set({ isAdminOpen: val });
+  },
 }));

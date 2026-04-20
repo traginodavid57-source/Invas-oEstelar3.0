@@ -63,6 +63,80 @@ export const SKINS_CONFIG: SkinConfig[] = [
     desc: "Tecnologia alienígena proibida. Distorce o espaço ao redor."
   },
 
+  // NEW SHOP SKINS v3.0
+  { 
+    id: "common_1", name: "Exploradora Cinza", rarity: "Comum", 
+    effects: [], 
+    colors: { main: "#94a3b8", sub: "#475569", engine: "#cbd5e1" },
+    desc: "Modelo básico reforçado para longas viagens interestelares." 
+  },
+  { 
+    id: "common_2", name: "Eco-Nave", rarity: "Comum", 
+    effects: [], 
+    colors: { main: "#84cc16", sub: "#4d7c0f", engine: "#bef264" },
+    desc: "Propulsão de energia limpa vinda de biomas distantes." 
+  },
+  { 
+    id: "uncommon_1", name: "Nebulosa Esmeralda", rarity: "Incomum", 
+    effects: ["glow"], 
+    colors: { main: "#10b981", sub: "#064e3b", engine: "#34d399" },
+    desc: "Revestida com cristais de nebulosas gasosas."
+  },
+  { 
+    id: "uncommon_2", name: "Ciber-Punk", rarity: "Incomum", 
+    effects: ["glow", "neonPulse"], 
+    colors: { main: "#d946ef", sub: "#701a75", neon: "#fae8ff", engine: "#d946ef" },
+    desc: "Visual retrô-futurista com LEDs de alta intensidade."
+  },
+  { 
+    id: "rare_1", name: "Cometa Ametista", rarity: "Rara", 
+    effects: ["glow", "particles"], 
+    colors: { main: "#a855f7", sub: "#4c1d95", neon: "#e9d5ff", engine: "#a855f7" },
+    desc: "Forjada no núcleo de um cometa de cristal violeta."
+  },
+  { 
+    id: "rare_2", name: "Tempestade Azul", rarity: "Rara", 
+    effects: ["glow", "trail"], 
+    colors: { main: "#2563eb", sub: "#1e3a8a", neon: "#93c5fd", engine: "#2563eb" },
+    desc: "Gera seu próprio micro-clima de raios e descargas."
+  },
+  { 
+    id: "super_rare_1", name: "Estrela de Prata", rarity: "Super Rara", 
+    effects: ["glow", "particles", "animation"], 
+    colors: { main: "#e2e8f0", sub: "#64748b", neon: "#f8fafc", engine: "#94a3b8" },
+    desc: "Chrome interestelar puro, reflete a luz de mil sóis."
+  },
+  { 
+    id: "super_rare_2", name: "Vento Estelar", rarity: "Super Rara", 
+    effects: ["glow", "trail", "neonPulse"], 
+    colors: { main: "#06b6d4", sub: "#164e63", neon: "#a5f3fc", engine: "#06b6d4" },
+    desc: "Aerodinâmica perfeita para cortar o vácuo espacial."
+  },
+  { 
+    id: "legendary_1", name: "Sol Negro", rarity: "Lendária", 
+    effects: ["glow", "particles", "energyCore", "neonPulse"], 
+    colors: { main: "#f97316", sub: "#431407", neon: "#fed7aa", engine: "#fb923c" },
+    desc: "Alimentada pela energia de um eclipse eterno."
+  },
+  { 
+    id: "legendary_2", name: "Fênix Cósmica", rarity: "Lendária", 
+    effects: ["glow", "particles", "trail", "energyCore"], 
+    colors: { main: "#ef4444", sub: "#7f1d1d", neon: "#fca5a5", engine: "#ef4444" },
+    desc: "Renascida das cinzas de uma supernova catastrófica."
+  },
+  { 
+    id: "ultra_1", name: "Singularidade", rarity: "Ultra Lendária", 
+    effects: ["glow", "particles", "trail", "animation", "energyCore", "neonPulse"], 
+    colors: { main: "#0f172a", sub: "#000000", neon: "#6366f1", engine: "#4f46e5" },
+    desc: "O ponto onde a física deixa de existir."
+  },
+  { 
+    id: "ultra_2", name: "Eternidade", rarity: "Ultra Lendária", 
+    effects: ["glow", "particles", "trail", "animation", "energyCore", "neonPulse"], 
+    colors: { main: "#ffffff", sub: "#94a3b8", neon: "#facc15", engine: "#f59e0b" },
+    desc: "Uma relíquia do fim dos tempos, pura luz sólida."
+  },
+
   // MASTERY SKINS (Unlocked by High Score)
   { 
     id: "mastery_common", name: "Desafiante", rarity: "Comum", 

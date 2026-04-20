@@ -434,11 +434,11 @@ export default function GameCanvas({ active }: { active: boolean }) {
     const adicionarPontos = (qtd: number) => {
       s.pontuacao += qtd;
       setCurrentStats({ score: s.pontuacao, level: s.nivel });
-      let novoNivel = Math.floor(s.pontuacao / 100) + 1;
+      let novoNivel = Math.floor(s.pontuacao / 250) + 1;
       if (novoNivel > s.nivel) {
         s.nivel = novoNivel;
-        s.velocidadeInimigoBase += 0.35;
-        s.chanceSpawnInimigo += 0.007;
+        s.velocidadeInimigoBase += 0.25;
+        s.chanceSpawnInimigo += 0.005;
         somBeep(1200, 0.4, 0.3); // Level up sound
         criarExplosao(canvas.width / 2, canvas.height / 2, "#44ffaa");
       }

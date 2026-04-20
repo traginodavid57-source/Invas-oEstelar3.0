@@ -54,9 +54,14 @@ export default function ShopScreen() {
 
   const handleBuyUpgrade = async (id: keyof typeof profile.upgrades, basePrice: number) => {
     const currentLevel = profile.upgrades[id];
-    const cost = Math.floor(basePrice * Math.pow(1.5, currentLevel - 1));
+    let cost = Math.floor(basePrice * Math.pow(1.5, currentLevel - 1));
+    
+    // Niveis 10-15 sao mais caros
+    if (currentLevel >= 10) {
+      cost = Math.floor(basePrice * Math.pow(1.9, currentLevel - 1));
+    }
 
-    if (profile.coins >= cost && currentLevel < 5) {
+    if (profile.coins >= cost && currentLevel < 15) {
       await updateProfile({
         coins: profile.coins - cost,
         upgrades: { ...profile.upgrades, [id]: currentLevel + 1 },
@@ -233,8 +238,11 @@ export default function ShopScreen() {
             <motion.div key="upgrades" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} className="flex flex-col gap-4">
               {UPGRADES.map((upg) => {
                 const currentLevel = profile.upgrades[upg.id];
-                const isMax = currentLevel >= 5;
-                const cost = Math.floor(upg.basePrice * Math.pow(1.5, currentLevel - 1));
+                const isMax = currentLevel >= 15;
+                let cost = Math.floor(upg.basePrice * Math.pow(1.5, currentLevel - 1));
+                if (currentLevel >= 10) {
+                  cost = Math.floor(upg.basePrice * Math.pow(1.9, currentLevel - 1));
+                }
                 const canAfford = profile.coins >= cost;
 
                 return (
@@ -246,13 +254,13 @@ export default function ShopScreen() {
                         </div>
                         <div>
                           <h4 className="font-bold text-white uppercase text-sm tracking-wide">{upg.name}</h4>
-                          <p className="text-xs text-[#9aaec2]">Nível {currentLevel}/5</p>
+                          <p className="text-xs text-[#9aaec2]">Nível {currentLevel}/15</p>
                         </div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 mb-4">
-                      {[1, 2, 3, 4, 5].map((lv) => (
-                        <div key={lv} className={`flex-1 h-1.5 rounded-full ${lv <= currentLevel ? "bg-[#00d2ff] shadow-[0_0_8px_rgba(0,210,255,0.8)]" : "bg-black/50 inset-shadow-sm"}`} />
+                    <div className="flex items-center gap-1 mb-4 flex-wrap">
+                      {Array.from({ length: 15 }, (_, i) => i + 1).map((lv) => (
+                        <div key={lv} className={`h-1.5 rounded-full mb-1 ${lv <= currentLevel ? "w-3 bg-[#00d2ff] shadow-[0_0_8px_rgba(0,210,255,0.8)]" : "w-2 bg-black/50 inset-shadow-sm"}`} />
                       ))}
                     </div>
                     <Button

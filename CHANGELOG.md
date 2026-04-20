@@ -15,8 +15,13 @@
 - Skins por Pontuação: Novo sistema de desbloqueio automático baseado em recordes (1000 a 6000 pontos).
 - Preços Dinâmicos: Nova tabela de preços (500 a 6500 moedas) variando conforme a quantidade de efeitos especiais da skin.
 - Descrições Técnicas: Cards da loja agora detalham quais efeitos cada nave possui.
+- Expansão Catálogo: Adicionadas 12 novas skins (2 por raridade) com designs geométricos detalhados.
 
 ⚙️ Sistemas e Correções
+- Implementação de Roles: Sistema de segurança com roles 'admin' e 'player'.
+- Upgrades Expandidos: Limite de melhorias aumentado para nível 15 com curva de custo desafiadora.
+- Admin v3.1: Ajuste no teleporte para avano de +3000 pontos (facilitando testes de mestria).
+- Suavização de Dificuldade: Ajuste na curva de aceleração dos meteoros (mais progressiva até 3000 pts).
 - Login de Convidado: Implementado acesso anônimo para novos jogadores.
 - Painel Admin Global: Novo sistema de transferência de moedas para outros IDs de jogadores.
 - Estabilidade: Correção de erros de atualização de estado (React) e centralização da tela de carregamento.

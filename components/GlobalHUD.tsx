@@ -309,15 +309,17 @@ export default function GlobalHUD() {
                      <span className="text-xs text-white/40 font-mono tracking-widest flex items-center gap-2 mb-2">
                        <Globe className="w-3 h-3 text-[#00ffaa]" /> Firebase Integrado
                      </span>
-                     <button
-                        onClick={() => {
-                          setIsSettingsOpen(false);
-                          setShowAdminAuth(true);
-                        }}
-                        className="text-[10px] text-[#c084fc] font-orbitron uppercase tracking-widest underline opacity-80 hover:opacity-100"
-                     >
-                        Modo Admin (Avançado)
-                     </button>
+                      {profile.role === 'admin' && (
+                        <button
+                           onClick={() => {
+                             setIsSettingsOpen(false);
+                             setShowAdminAuth(true);
+                           }}
+                           className="text-[10px] text-[#c084fc] font-orbitron uppercase tracking-widest underline opacity-80 hover:opacity-100"
+                        >
+                           Painel de Controle Admin
+                        </button>
+                      )}
                   </div>
               </div>
 
@@ -471,9 +473,9 @@ export default function GlobalHUD() {
                     </Button>
                     <Button variant="secondary" onClick={() => {
                         const GameAPI = (window as any).GameAPI;
-                        if(GameAPI) GameAPI.teleport();
+                        if(GameAPI) GameAPI.addScore(3000);
                     }}>
-                      Teleportar Nave
+                      Pular +3000 Pontos (Mestria)
                     </Button>
                     <Button variant="danger" onClick={() => {
                         const GameAPI = (window as any).GameAPI;
