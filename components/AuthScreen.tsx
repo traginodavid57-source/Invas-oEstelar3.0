@@ -1,7 +1,12 @@
 import { useState, useEffect } from 'react';
 import { useGameStore } from '@/lib/store';
 import { auth } from '@/lib/firebase';
-import { signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged } from 'firebase/auth';
+import { 
+  signInWithEmailAndPassword, 
+  createUserWithEmailAndPassword, 
+  onAuthStateChanged,
+  signInAnonymously 
+} from 'firebase/auth';
 import Button from './ui/Button';
 import { Rocket, Mail, Lock, ShieldAlert } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -17,7 +22,7 @@ export default function AuthScreen() {
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (user) {
-        loadProfileWithId(user.uid, user.email || '');
+        loadProfileWithId(user.uid, user.email || 'Convidado');
       } else {
         setLoading(false);
       }
@@ -54,7 +59,18 @@ export default function AuthScreen() {
     }
   };
 
-  // 1. TELA DE CARREGAMENTO (FICA AQUI SOZINHA)
+  const handleGuestLogin = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      await signInAnonymously(auth);
+    } catch (err: any) {
+      setLoading(false);
+      console.error(err);
+      setError('Erro ao acessar como convidado.');
+    }
+  };
+
   if (loading) {
     return (
       <div className="w-full min-h-screen flex flex-col items-center justify-center p-6 bg-[#05020a]">
@@ -69,7 +85,6 @@ export default function AuthScreen() {
     );
   }
 
-  // 2. TELA DE LOGIN (FORA DO IF LOADING)
   return (
     <div className="w-full min-h-screen flex flex-col items-center justify-center p-6 overflow-hidden relative bg-[#0a0514]">
       <div className="absolute inset-0 bg-gradient-to-b from-[#0a0514] via-[#10072b] to-[#0a0514] -z-20" />
@@ -101,7 +116,7 @@ export default function AuthScreen() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="w-full bg-black/40 border border-white/10 rounded-2xl py-4 pl-12 pr-4 text-white placeholder-white/30 focus:outline-none focus:border-[#00d2ff]/50 focus:shadow-[0_0_15px_rgba(0,210,255,0.2)] transition-all font-mono text-sm"
-              required
+              required={!loading}
             />
           </div>
 
@@ -113,7 +128,7 @@ export default function AuthScreen() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="w-full bg-black/40 border border-white/10 rounded-2xl py-4 pl-12 pr-4 text-white placeholder-white/30 focus:outline-none focus:border-[#c084fc]/50 focus:shadow-[0_0_15px_rgba(192,132,252,0.2)] transition-all font-mono text-sm"
-              required
+              required={!loading}
             />
           </div>
 
@@ -136,6 +151,17 @@ export default function AuthScreen() {
           <Button type="submit" variant="primary" className="mt-4">
             {isLogin ? 'Conectar' : 'Alistar-se'}
           </Button>
+
+          {/* Opção de Convidado - Só aparece na tela de Login */}
+          {isLogin && (
+            <button
+              type="button"
+              onClick={handleGuestLogin}
+              className="text-white/30 text-[10px] uppercase font-bold tracking-[0.2em] mt-2 hover:text-[#00d2ff] transition-all hover:tracking-[0.3em]"
+            >
+              Entrar como Convidado
+            </button>
+          )}
         </form>
 
         <div className="mt-8 pt-6 border-t border-white/5 w-full text-center">
