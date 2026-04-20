@@ -3,7 +3,7 @@
 import { useGameStore } from "@/lib/store";
 import Button from "@/components/ui/Button";
 import { motion } from "motion/react";
-import { ArrowLeft, Trophy } from "lucide-react";
+import { X, Trophy } from "lucide-react";
 import { useEffect, useState } from "react";
 import { collection, query, orderBy, limit, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
@@ -41,9 +41,9 @@ export default function LeaderboardScreen() {
       <div className="flex items-center justify-between mb-8">
         <button
           onClick={() => setScreen("menu")}
-          className="w-12 h-12 glass rounded-full flex items-center justify-center text-white"
+          className="w-12 h-12 glass rounded-full flex items-center justify-center text-white relative z-[150] pointer-events-auto"
         >
-          <ArrowLeft className="w-6 h-6" />
+          <X className="w-6 h-6" />
         </button>
         <h2 className="text-3xl font-black uppercase tracking-[0.2em] text-transparent bg-clip-text bg-gradient-to-r from-[#ffd966] to-[#ffaa33] flex items-center gap-3">
           <Trophy className="w-8 h-8 text-[#ffd966]" />

@@ -1,21 +1,23 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useGameStore } from "@/lib/store";
 import Button from "@/components/ui/Button";
+import ShipPreview from "@/components/ui/ShipPreview";
+import { SKINS_CONFIG, getDynamicPrice, SkinConfig } from "@/lib/skins";
 import { motion, AnimatePresence } from "motion/react";
 import {
   ShoppingCart,
-  ArrowLeft,
+  X,
   Zap,
   Shield,
   Heart,
   Coins,
   ArrowUpCircle,
-  Gem,
   Palette,
   CheckCircle2,
-  Sparkles
+  Sparkles,
+  Trophy
 } from "lucide-react";
 
 // Existing upgrades
@@ -27,48 +29,28 @@ const UPGRADES = [
   { id: "extraLifeLevel", name: "Vidas Extras", icon: Heart, color: "text-red-400", glow: "shadow-red-400/20", basePrice: 500 },
 ] as const;
 
-// Define Skin Requirements
-type Rarity = "Comum" | "Incomum" | "Rara" | "Lendária";
-type Effect = "glow" | "particles" | "trail" | "animation";
-
-interface SkinConfig {
-  id: string;
-  name: string;
-  rarity: Rarity;
-  effects: Effect[];
-  previewColors: string[];
-}
-
-const SKINS: SkinConfig[] = [
-  { id: "basic", name: "Estelar Clássica", rarity: "Comum", effects: [], previewColors: ["#00d2ff", "#0088cc"] },
-  { id: "alt", name: "Fantasma Roxo", rarity: "Incomum", effects: ["glow"], previewColors: ["#a855f7", "#6b21a8"] },
-  { id: "neon", name: "Neon Tóxico", rarity: "Incomum", effects: ["glow", "trail"], previewColors: ["#00ffaa", "#00aa77"] },
-  { id: "rare", name: "Ouro Solar", rarity: "Rara", effects: ["glow", "particles", "trail"], previewColors: ["#facc15", "#ca8a04"] },
-  { id: "legendary", name: "Rubi Carmesim", rarity: "Lendária", effects: ["glow", "particles", "trail", "animation"], previewColors: ["#ef4444", "#b91c1c"] },
-];
-
-// Dynamic Price Engine
-const getDynamicPrice = (skin: SkinConfig) => {
-  let min = 500, max = 1000;
-  if (skin.rarity === "Incomum") { min = 1500; max = 2000; }
-  else if (skin.rarity === "Rara") { min = 2500; max = 3000; }
-  else if (skin.rarity === "Lendária") { min = 3500; max = 5000; }
-
-  let score = 0;
-  skin.effects.forEach(eff => {
-    if (eff === "glow") score += 0.2; // 20% interval
-    if (eff === "particles") score += 0.3; // 30% interval
-    if (eff === "trail") score += 0.25; // 25% interval
-    if (eff === "animation") score += 0.25; // 25% interval
-  });
-  
-  if(score > 1.0) score = 1.0;
-  return Math.floor(min + (max - min) * score);
-};
-
 export default function ShopScreen() {
   const { setScreen, profile, updateProfile } = useGameStore();
-  const [activeTab, setActiveTab] = useState<"upgrades" | "skins">("upgrades");
+  const [activeTab, setActiveTab] = useState<"upgrades" | "skins" | "mastery">("upgrades");
+
+  // Sync mastery unlock status without triggering state update during render
+  useEffect(() => {
+    let changed = false;
+    const newUnlocked = [...profile.unlockedSkins];
+    
+    SKINS_CONFIG.forEach(skin => {
+      if (skin.isMastery && skin.masteryPoints && profile.highScore >= skin.masteryPoints) {
+        if (!newUnlocked.includes(skin.id)) {
+          newUnlocked.push(skin.id);
+          changed = true;
+        }
+      }
+    });
+
+    if (changed) {
+      updateProfile({ unlockedSkins: newUnlocked });
+    }
+  }, [profile.highScore, profile.unlockedSkins, updateProfile]);
 
   const handleBuyUpgrade = async (id: keyof typeof profile.upgrades, basePrice: number) => {
     const currentLevel = profile.upgrades[id];
@@ -99,14 +81,108 @@ export default function ShopScreen() {
     }
   };
 
+  const renderSkinCard = (skin: SkinConfig, isMasteryTab: boolean) => {
+    const cost = getDynamicPrice(skin);
+    const isUnlocked = profile.unlockedSkins.includes(skin.id);
+    const isEquipped = profile.equippedSkin === skin.id;
+    
+    let rarityColor = "text-gray-300";
+    if(skin.rarity === "Incomum") rarityColor = "text-[#00ffaa]";
+    if(skin.rarity === "Rara") rarityColor = "text-[#facc15]";
+    if(skin.rarity === "Super Rara") rarityColor = "text-[#3b82f6]";
+    if(skin.rarity === "Lendária") rarityColor = "text-[#ef4444]";
+    if(skin.rarity === "Ultra Lendária") rarityColor = "text-[#c084fc]";
+
+    // Mastery specific checks
+    const reqScore = skin.masteryPoints || 0;
+    const meetsMastery = profile.highScore >= reqScore;
+
+    const actuallyUnlocked = isMasteryTab ? meetsMastery : isUnlocked;
+    const canAfford = isMasteryTab ? meetsMastery : profile.coins >= cost;
+
+    return (
+      <div key={skin.id} className="flex flex-col p-4 rounded-[1.5rem] bg-gradient-to-br from-white/5 to-white/5 border border-white/10 shadow-lg relative overflow-hidden">
+        {/* Background glow based on primary color */}
+        <div className="absolute top-0 right-0 w-32 h-32 rounded-full blur-[60px] opacity-20 pointer-events-none" style={{ backgroundColor: skin.colors.main }} />
+
+        <div className="flex flex-col gap-3">
+          <div className="flex justify-between items-start">
+            <div className="flex gap-4 items-center w-full">
+              <div className="w-20 h-20 shrink-0 rounded-xl border border-white/20 flex flex-col items-center justify-center relative shadow-inner overflow-hidden bg-black/60">
+                 {!actuallyUnlocked && <div className="absolute inset-0 bg-black/60 z-10 backdrop-blur-sm" />}
+                 <ShipPreview skin={skin} className="w-14 h-14" />
+              </div>
+              <div className="flex-1">
+                <h4 className="font-bold text-white uppercase text-sm sm:text-base tracking-wide flex items-center gap-2">
+                  {skin.name}
+                  {isEquipped && <CheckCircle2 className="w-4 h-4 text-[#00ffaa]" />}
+                </h4>
+                <p className={`text-[10px] sm:text-xs font-bold uppercase tracking-widest flex items-center gap-1 ${rarityColor} mb-1`}>
+                  {(skin.rarity === "Lendária" || skin.rarity === "Ultra Lendária") && <Sparkles className="w-3 h-3" />}
+                  {skin.rarity}
+                </p>
+                <p className="text-[10px] text-white/50 leading-tight">
+                  {skin.desc}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Effects List */}
+          <div className="flex flex-wrap gap-2 mb-2 mt-1">
+            {skin.effects.length === 0 && <span className="text-[10px] uppercase font-mono tracking-widest text-white/30 px-2 py-1 rounded-md bg-black/40 border border-white/5">Nenhum efeito especial</span>}
+            {skin.effects.map(eff => (
+              <span key={eff} className="text-[10px] uppercase font-mono tracking-widest text-[#c084fc] px-2 py-1 rounded-md bg-[#c084fc]/10 border border-[#c084fc]/20 flex items-center gap-1">
+                 <Palette className="w-3 h-3" /> {eff}
+              </span>
+            ))}
+          </div>
+
+          {actuallyUnlocked ? (
+             <Button
+              variant={isEquipped ? "secondary" : "primary"}
+              className="py-2.5 text-sm w-full"
+              onClick={() => handleEquipSkin(skin.id)}
+            >
+              {isEquipped ? "Equipado" : "Equipar"}
+            </Button>
+          ) : (
+            isMasteryTab ? (
+              <Button
+                variant="secondary"
+                className="py-2.5 text-sm w-full opacity-50"
+                disabled
+              >
+                Bloqueado (Faltam {reqScore - profile.highScore} pts)
+              </Button>
+            ) : (
+              <Button
+                variant={canAfford ? "primary" : "secondary"}
+                className="py-2.5 text-sm w-full"
+                disabled={!canAfford}
+                onClick={() => handleBuySkin(skin)}
+              >
+                {canAfford ? (
+                  <>Desbloquear por <Coins className="w-4 h-4 ml-1" /> {cost}</>
+                ) : (
+                  <>Faltam {cost - profile.coins} <Coins className="w-4 h-4 text-yellow-500 ml-1" /></>
+                )}
+              </Button>
+            )
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="w-full h-full flex flex-col p-6 pt-24 overflow-hidden">
       <div className="flex items-center justify-between mb-6 shrink-0">
         <button
           onClick={() => setScreen("menu")}
-          className="w-12 h-12 glass rounded-full flex items-center justify-center text-white"
+          className="w-12 h-12 glass rounded-full flex items-center justify-center text-white pointer-events-auto relative z-[150]"
         >
-          <ArrowLeft className="w-6 h-6" />
+          <X className="w-6 h-6" />
         </button>
         <h2 className="text-3xl font-black uppercase tracking-[0.2em] text-transparent bg-clip-text bg-gradient-to-r from-[#00d2ff] to-[#00ffaa] flex items-center gap-3">
           <ShoppingCart className="w-8 h-8 text-[#00ffaa]" />
@@ -114,34 +190,46 @@ export default function ShopScreen() {
         </h2>
       </div>
 
-      <div className="flex gap-2 p-1 bg-black/40 rounded-2xl mb-4 shrink-0">
+      <div className="flex gap-2 p-1 bg-black/40 rounded-2xl mb-4 shrink-0 overflow-x-auto custom-scrollbar">
         <button 
-          className={`flex-1 py-3 text-sm font-bold tracking-widest uppercase transition-all rounded-xl ${activeTab === 'upgrades' ? 'bg-gradient-to-r from-[#00d2ff] to-[#0077be] text-white shadow-[0_0_15px_rgba(0,210,255,0.4)]' : 'text-white/50 hover:bg-white/5'}`}
+          className={`px-4 py-3 text-xs md:text-sm font-bold tracking-widest uppercase transition-all rounded-xl whitespace-nowrap ${activeTab === 'upgrades' ? 'bg-gradient-to-r from-[#00d2ff] to-[#0077be] text-white shadow-[0_0_15px_rgba(0,210,255,0.4)]' : 'text-white/50 hover:bg-white/5'}`}
           onClick={() => setActiveTab("upgrades")}
         >
           Melhorias
         </button>
         <button 
-          className={`flex-1 py-3 text-sm font-bold tracking-widest uppercase transition-all rounded-xl ${activeTab === 'skins' ? 'bg-gradient-to-r from-[#c084fc] to-[#6b21a8] text-white shadow-[0_0_15px_rgba(192,132,252,0.4)]' : 'text-white/50 hover:bg-white/5'}`}
+          className={`px-4 py-3 text-xs md:text-sm font-bold tracking-widest uppercase transition-all rounded-xl whitespace-nowrap ${activeTab === 'skins' ? 'bg-gradient-to-r from-[#c084fc] to-[#6b21a8] text-white shadow-[0_0_15px_rgba(192,132,252,0.4)]' : 'text-white/50 hover:bg-white/5'}`}
           onClick={() => setActiveTab("skins")}
         >
           Skins
         </button>
+        <button 
+          className={`px-4 py-3 text-xs md:text-sm font-bold tracking-widest uppercase transition-all rounded-xl whitespace-nowrap flex items-center gap-2 ${activeTab === 'mastery' ? 'bg-gradient-to-r from-[#facc15] to-[#ca8a04] text-white shadow-[0_0_15px_rgba(250,204,21,0.4)]' : 'text-white/50 hover:bg-white/5'}`}
+          onClick={() => setActiveTab("mastery")}
+        >
+          <Trophy className="w-4 h-4" /> Mestria
+        </button>
       </div>
 
       <div className="flex justify-between items-center bg-black/30 p-4 rounded-xl border border-white/10 mb-4 shrink-0">
-        <span className="text-[#9aaec2] font-semibold uppercase tracking-wider text-sm">
-          Seu Saldo
+        <span className="text-[#9aaec2] font-semibold uppercase tracking-wider text-sm flex gap-2 items-center">
+          Seu Saldo / Recorde
         </span>
-        <span className="text-2xl font-black text-yellow-400 drop-shadow-[0_0_10px_rgba(255,215,0,0.6)] flex items-center gap-2">
-          <Coins className="w-6 h-6" />
-          {profile.coins}
-        </span>
+        <div className="flex items-center gap-4">
+          <span className="text-xl font-black text-yellow-400 drop-shadow-[0_0_10px_rgba(255,215,0,0.6)] flex items-center gap-2">
+            <Coins className="w-5 h-5" />
+            {profile.coins}
+          </span>
+          <span className="text-xl font-black text-[#00d2ff] drop-shadow-[0_0_10px_rgba(0,210,255,0.6)] flex items-center gap-2">
+            <Trophy className="w-5 h-5" />
+            {profile.highScore}
+          </span>
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto pb-10 pr-2 custom-scrollbar">
         <AnimatePresence mode="wait">
-          {activeTab === "upgrades" ? (
+          {activeTab === "upgrades" && (
             <motion.div key="upgrades" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} className="flex flex-col gap-4">
               {UPGRADES.map((upg) => {
                 const currentLevel = profile.upgrades[upg.id];
@@ -179,84 +267,20 @@ export default function ShopScreen() {
                 );
               })}
             </motion.div>
-          ) : (
-            <motion.div key="skins" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="flex flex-col gap-4">
-              {SKINS.map((skin) => {
-                const cost = getDynamicPrice(skin);
-                const isUnlocked = profile.unlockedSkins.includes(skin.id);
-                const isEquipped = profile.equippedSkin === skin.id;
-                const canAfford = profile.coins >= cost;
+          )}
 
-                let rarityColor = "text-gray-300";
-                if(skin.rarity === "Incomum") rarityColor = "text-[#00ffaa]";
-                if(skin.rarity === "Rara") rarityColor = "text-[#facc15]";
-                if(skin.rarity === "Lendária") rarityColor = "text-[#ef4444]";
+          {activeTab === "skins" && (
+            <motion.div key="skins" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} className="flex flex-col gap-4">
+              {SKINS_CONFIG.filter(s => !s.isMastery).map((skin) => renderSkinCard(skin, false))}
+            </motion.div>
+          )}
 
-                return (
-                  <div key={skin.id} className="flex flex-col p-4 rounded-[1.5rem] bg-gradient-to-br from-white/5 to-white/5 border border-white/10 shadow-lg relative overflow-hidden">
-                    {/* Background glow based on primary color */}
-                    <div className="absolute top-0 right-0 w-32 h-32 rounded-full blur-[60px] opacity-20 pointer-events-none" style={{ backgroundColor: skin.previewColors[0] }} />
-
-                    <div className="flex flex-col gap-3">
-                      <div className="flex justify-between items-start">
-                        <div className="flex gap-4 items-center">
-                          <div className="w-16 h-16 rounded-xl border border-white/20 flex flex-col items-center justify-center relative shadow-inner overflow-hidden bg-black/60">
-                             {!isUnlocked && <div className="absolute inset-0 bg-black/50 z-10" />}
-                             <div 
-                               className="w-0 h-0 border-l-[12px] border-l-transparent border-r-[12px] border-r-transparent border-b-[24px]"
-                               style={{ borderBottomColor: skin.previewColors[0] }}
-                             />
-                             <div className="w-2 h-2 mt-1 rounded-sm" style={{ backgroundColor: '#ff6600' }} />
-                          </div>
-                          <div>
-                            <h4 className="font-bold text-white uppercase text-base tracking-wide flex items-center gap-2">
-                              {skin.name}
-                              {isEquipped && <CheckCircle2 className="w-4 h-4 text-[#00ffaa]" />}
-                            </h4>
-                            <p className={`text-xs font-bold uppercase tracking-widest flex items-center gap-1 ${rarityColor}`}>
-                              {skin.rarity === "Lendária" && <Sparkles className="w-3 h-3" />}
-                              {skin.rarity}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Effects List */}
-                      <div className="flex flex-wrap gap-2 mb-2 mt-1">
-                        {skin.effects.length === 0 && <span className="text-[10px] uppercase font-mono tracking-widest text-white/30 px-2 py-1 rounded-md bg-black/40 border border-white/5">Nenhum efeito especial</span>}
-                        {skin.effects.map(eff => (
-                          <span key={eff} className="text-[10px] uppercase font-mono tracking-widest text-[#c084fc] px-2 py-1 rounded-md bg-[#c084fc]/10 border border-[#c084fc]/20 flex items-center gap-1">
-                             <Palette className="w-3 h-3" /> {eff}
-                          </span>
-                        ))}
-                      </div>
-
-                      {isUnlocked ? (
-                         <Button
-                          variant={isEquipped ? "secondary" : "primary"}
-                          className="py-2.5 text-sm"
-                          onClick={() => handleEquipSkin(skin.id)}
-                        >
-                          {isEquipped ? "Equipado" : "Equipar"}
-                        </Button>
-                      ) : (
-                        <Button
-                          variant={canAfford ? "primary" : "secondary"}
-                          className="py-2.5 text-sm"
-                          disabled={!canAfford}
-                          onClick={() => handleBuySkin(skin)}
-                        >
-                          {canAfford ? (
-                            <>Desbloquear por <Coins className="w-4 h-4" /> {cost}</>
-                          ) : (
-                            <>Faltam {cost - profile.coins} <Coins className="w-4 h-4 text-yellow-500" /></>
-                          )}
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+          {activeTab === "mastery" && (
+            <motion.div key="mastery" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="flex flex-col gap-4">
+              <div className="bg-[#facc15]/10 border border-[#facc15]/30 p-4 rounded-xl mb-2">
+                 <p className="text-[#facc15] text-xs font-bold text-center tracking-widest uppercase">Forje sua lenda: Alcance novos recordes de pontuação para desbloquear estas skins exclusivas.</p>
+              </div>
+              {SKINS_CONFIG.filter(s => s.isMastery).map((skin) => renderSkinCard(skin, true))}
             </motion.div>
           )}
         </AnimatePresence>

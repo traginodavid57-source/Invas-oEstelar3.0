@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useGameStore } from "@/lib/store";
+import { SKINS_CONFIG } from "@/lib/skins";
 
 export default function GameCanvas({ active }: { active: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -47,10 +48,10 @@ export default function GameCanvas({ active }: { active: boolean }) {
       intervaloTiro: fireRateBase,
       chanceSpawnInimigo: 0.02,
       jogador: {
-        x: window.innerWidth / 2 - 22,
-        y: window.innerHeight - 100,
-        largura: 44,
-        altura: 48,
+        x: window.innerWidth / 2 - 32,
+        y: window.innerHeight - 150,
+        largura: 64,
+        altura: 74,
       },
       proximoMarco: 1500,
       lastPointTime: 0,
@@ -89,7 +90,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
     const resizeCanvas = () => {
       canvas.width = window.innerWidth;
       canvas.height = window.innerHeight;
-      s.jogador.y = canvas.height - 120;
+      s.jogador.y = canvas.height - 150;
       manterNaveNaTela();
     };
     window.addEventListener("resize", resizeCanvas);
@@ -141,42 +142,31 @@ export default function GameCanvas({ active }: { active: boolean }) {
 
     const desenharNave = (x: number, y: number, w: number, h: number) => {
       if (!ctx) return;
-      ctx.shadowColor = "#00d2ff";
-      ctx.shadowBlur = 20;
+      const skinConf = SKINS_CONFIG.find(sk => sk.id === profile.equippedSkin) || SKINS_CONFIG[0];
+      const hasGlow = skinConf.effects.includes("glow");
+      const hasNeon = skinConf.effects.includes("neonPulse");
+      const hasCore = skinConf.effects.includes("energyCore");
+      const hasParticles = skinConf.effects.includes("particles");
+      const hasTrail = skinConf.effects.includes("trail");
 
-      // Determine color based on equipped skin
-      let mainColor = "#00d2ff",
-        subColor = "#0088cc";
-      if (profile.equippedSkin === "alt") {
-        mainColor = "#a855f7";
-        subColor = "#6b21a8";
-      }
-      if (profile.equippedSkin === "neon") {
-        mainColor = "#00ffaa";
-        subColor = "#00aa77";
-      }
-      if (profile.equippedSkin === "rare") {
-        mainColor = "#facc15";
-        subColor = "#ca8a04";
-      }
-      if (profile.equippedSkin === "legendary") {
-        mainColor = "#ef4444";
-        subColor = "#b91c1c";
-      }
+      ctx.shadowColor = hasGlow ? skinConf.colors.main : "transparent";
+      ctx.shadowBlur = hasGlow ? 15 : 0;
 
-      const g = ctx.createLinearGradient(x, y, x + w, y + h);
+      const mainColor = skinConf.colors.main;
+      const subColor = skinConf.colors.sub;
+
+      const g = ctx.createLinearGradient(x, y, x, y + h);
       g.addColorStop(0, mainColor);
       g.addColorStop(1, subColor);
 
-      // Skin specific effects!
+      // Ship Trail
       if (s.contadorFrames % 3 === 0) {
-        if (profile.equippedSkin === "neon") {
-          s.particulas.push(new Particula(x + w / 2, y + h, mainColor, 0.05, 3));
-        } else if (profile.equippedSkin === "rare") {
-          s.particulas.push(new Particula(x + Math.random() * w, y + h, "#facc15", 0.03, 2));
-        } else if (profile.equippedSkin === "legendary") {
-          s.particulas.push(new Particula(x + Math.random() * w, y + h, "#ff00aa", 0.02, 4));
-          s.particulas.push(new Particula(x + Math.random() * w, y + h, "#00ffaa", 0.02, 4));
+        if (hasTrail || hasParticles) {
+          const particleColor = skinConf.colors.neon || mainColor;
+          const pAmount = hasParticles ? 4 : 2;
+          for (let i = 0; i < pAmount; i++) {
+             s.particulas.push(new Particula(x + Math.random() * w, y + h, particleColor, 0.04, hasParticles ? 3 : 2));
+          }
         } else {
           // default thruster
           s.particulas.push(new Particula(x + w / 2, y + h, "#fff", 0.05, 2));
@@ -184,29 +174,71 @@ export default function GameCanvas({ active }: { active: boolean }) {
       }
 
       ctx.fillStyle = g;
+      
+      // Main Body
       ctx.beginPath();
-      ctx.moveTo(x + w / 2, y);
-      ctx.lineTo(x, y + h);
-      ctx.lineTo(x + w, y + h);
+      ctx.moveTo(x + w * 0.5, y + h * 0.1);
+      ctx.lineTo(x + w * 0.8, y + h * 0.7);
+      ctx.lineTo(x + w * 0.5, y + h * 0.6);
+      ctx.lineTo(x + w * 0.2, y + h * 0.7);
       ctx.closePath();
       ctx.fill();
-      ctx.shadowBlur = 30;
-      ctx.fillStyle = "#ff6600";
-      ctx.fillRect(x - 5, y + h - 15, 10, 10);
-      ctx.fillRect(x + w - 5, y + h - 15, 10, 10);
-      ctx.shadowBlur = 15;
-      ctx.fillStyle = "#fff";
-      ctx.beginPath();
-      ctx.arc(x + w / 2, y + h / 2 + 5, 6, 0, Math.PI * 2);
-      ctx.fill();
-      if (s.contadorFrames % 4 < 2) {
-        ctx.fillStyle = "#ffaa00";
-        ctx.beginPath();
-        ctx.moveTo(x + w / 2 - 4, y + h + 5);
-        ctx.lineTo(x + w / 2, y + h + 20);
-        ctx.lineTo(x + w / 2 + 4, y + h + 5);
-        ctx.fill();
+
+      // Neon Strokes
+      if (hasNeon) {
+         ctx.strokeStyle = skinConf.colors.neon || mainColor;
+         ctx.lineWidth = 1.5;
+         ctx.stroke();
       }
+
+      // Cockpit
+      ctx.fillStyle = "rgba(255,255,255,0.8)";
+      ctx.beginPath();
+      ctx.moveTo(x + w * 0.5, y + h * 0.25);
+      ctx.lineTo(x + w * 0.6, y + h * 0.5);
+      ctx.lineTo(x + w * 0.5, y + h * 0.55);
+      ctx.lineTo(x + w * 0.4, y + h * 0.5);
+      ctx.closePath();
+      ctx.fill();
+
+      // Left Wing
+      ctx.fillStyle = subColor;
+      ctx.beginPath();
+      ctx.moveTo(x + w * 0.2, y + h * 0.5);
+      ctx.lineTo(x + w * 0.05, y + h * 0.8);
+      ctx.lineTo(x + w * 0.2, y + h * 0.7);
+      ctx.closePath();
+      ctx.fill();
+      if (hasNeon) ctx.stroke();
+
+      // Right Wing
+      ctx.beginPath();
+      ctx.moveTo(x + w * 0.8, y + h * 0.5);
+      ctx.lineTo(x + w * 0.95, y + h * 0.8);
+      ctx.lineTo(x + w * 0.8, y + h * 0.7);
+      ctx.closePath();
+      ctx.fill();
+      if (hasNeon) ctx.stroke();
+
+      // Energy Core
+      if (hasCore) {
+         ctx.shadowBlur = 10;
+         ctx.shadowColor = skinConf.colors.neon || "#fff";
+         ctx.fillStyle = skinConf.colors.neon || "#fff";
+         ctx.beginPath();
+         ctx.arc(x + w * 0.5, y + h * 0.45, w * 0.08, 0, Math.PI * 2);
+         ctx.fill();
+      }
+
+      // Thrusters
+      ctx.shadowBlur = 10;
+      ctx.shadowColor = skinConf.colors.engine || "#ff6600";
+      ctx.fillStyle = skinConf.colors.engine || "#ff6600";
+      if (s.contadorFrames % 4 < 2) {
+         ctx.fillRect(x + w * 0.35, y + h * 0.65, w * 0.1, h * 0.15);
+         ctx.fillRect(x + w * 0.55, y + h * 0.65, w * 0.1, h * 0.15);
+      }
+
       ctx.shadowBlur = 0;
       ctx.shadowColor = "transparent";
     };
@@ -382,11 +414,15 @@ export default function GameCanvas({ active }: { active: boolean }) {
       });
     };
     const detectarColisao = (a: any, b: any) => {
+      // Forgiving hitbox for the player ship
+      let pA = a === s.jogador ? 8 : 0;
+      let pB = b === s.jogador ? 8 : 0;
+
       return (
-        a.x < b.x + b.largura &&
-        a.x + a.largura > b.x &&
-        a.y < b.y + b.altura &&
-        a.y + a.altura > b.y
+        a.x + pA < b.x + b.largura - pB &&
+        a.x + a.largura - pA > b.x + pB &&
+        a.y + pA < b.y + b.altura - pB &&
+        a.y + a.altura - pA > b.y + pB
       );
     };
 
@@ -450,7 +486,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
       s.velocidadeInimigoBase = 2.5;
       s.intervaloTiro = fireRateBase;
       s.chanceSpawnInimigo = 0.02;
-      s.jogador.x = canvas.width / 2 - 22;
+      s.jogador.x = canvas.width / 2 - 32;
 
       s.estrelasFundo = [];
       for (let i = 0; i < 100; i++)
@@ -487,63 +523,62 @@ export default function GameCanvas({ active }: { active: boolean }) {
           s.jogador.x + s.jogador.largura / 2,
           s.jogador.y + s.jogador.altura / 2,
         );
-        ctx.rotate(s.contadorFrames * 0.02);
+        
+        const skinConf = SKINS_CONFIG.find(sk => sk.id === profile.equippedSkin) || SKINS_CONFIG[0];
+        const rarity = skinConf.rarity;
 
-        let shieldColor = "#00d2ff";
-        let glowColor = "rgba(0,210,255,0.1)";
-        if (profile.equippedSkin === "neon") {
-          shieldColor = "#00ffaa";
-          glowColor = `rgba(0,255,170,${0.1 + Math.sin(s.contadorFrames * 0.1) * 0.05})`;
-        } else if (profile.equippedSkin === "rare") {
-          shieldColor = "#facc15";
-          glowColor = "rgba(250,204,21,0.15)";
-          if (Math.random() < 0.2) {
-             s.particulas.push(new Particula(
-               s.jogador.x + s.jogador.largura/2 + (Math.random()-0.5)*80, 
-               s.jogador.y + s.jogador.altura/2 + (Math.random()-0.5)*80, 
-               "#facc15", 0.05, 2
-             ));
-          }
-        } else if (profile.equippedSkin === "legendary") {
-          shieldColor = "#ef4444";
-          glowColor = `rgba(239,68,68,${0.15 + Math.sin(s.contadorFrames * 0.15) * 0.1})`;
-          ctx.rotate(s.contadorFrames * 0.05); // faster inner spin for legendary
+        let shieldColor = "#00d2ff"; // Default Blue (Common)
+        if (rarity === "Incomum") {
+          shieldColor = "#00ffaa"; // Green (Uncommon)
+        } else if (rarity === "Rara" || rarity === "Super Rara") {
+          shieldColor = "#facc15"; // Gold (Rare)
+        } else if (rarity === "Lendária" || rarity === "Ultra Lendária") {
+          shieldColor = "#ef4444"; // Red (Legendary)
         }
+
+        // Add particles for high rarity
+        if (rarity === "Rara" || rarity === "Super Rara" || rarity === "Lendária" || rarity === "Ultra Lendária") {
+          if (Math.random() < 0.15) {
+            s.particulas.push(new Particula(
+              s.jogador.x + s.jogador.largura/2 + (Math.random()-0.5)*90, 
+              s.jogador.y + s.jogador.altura/2 + (Math.random()-0.5)*90, 
+              shieldColor, 0.04, 2
+            ));
+          }
+        }
+
+        // Pulsating effect
+        const pulse = Math.sin(s.contadorFrames * 0.1) * 4;
+        const radius = 45 + pulse;
 
         ctx.strokeStyle = shieldColor;
-        ctx.lineWidth = profile.equippedSkin === "legendary" ? 4 : 3;
+        ctx.lineWidth = rarity === "Lendária" || rarity === "Ultra Lendária" ? 4 : 2.5;
         ctx.shadowColor = shieldColor;
-        ctx.shadowBlur = profile.equippedSkin === "neon" ? 40 : 30;
+        ctx.shadowBlur = 15 + pulse * 2;
 
-        if (profile.equippedSkin === "legendary") {
-          // Dynamic energy shield
-          ctx.beginPath();
-          for (let i = 0; i < 8; i++) {
-            let a = i * (Math.PI / 4);
-            let r = 45 + Math.sin(s.contadorFrames * 0.2 + i) * 5;
-            let x = Math.cos(a) * r, y = Math.sin(a) * r;
-            i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
-          }
-          ctx.closePath();
-          ctx.stroke();
-        } else {
-          // Hexagon shield
-          ctx.beginPath();
-          for (let i = 0; i < 6; i++) {
-            let a = i * 1.0472;
-            let x = Math.cos(a) * 40, y = Math.sin(a) * 40;
-            i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
-          }
-          ctx.closePath();
-          ctx.stroke();
-        }
-
+        // Hexagon Shape
         ctx.beginPath();
-        ctx.arc(0, 0, 35, 0, Math.PI * 2);
-        ctx.fillStyle = glowColor;
-        ctx.fill();
-        ctx.strokeStyle = shieldColor + "80"; // add alpha
+        for (let i = 0; i < 6; i++) {
+          let a = i * 1.0472; // 2 * PI / 6
+          let x = Math.cos(a) * radius;
+          let y = Math.sin(a) * radius;
+          i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+        }
+        ctx.closePath();
         ctx.stroke();
+
+        // Inner Glow Layer
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          let a = i * 1.0472;
+          let x = Math.cos(a) * (radius - 4);
+          let y = Math.sin(a) * (radius - 4);
+          i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.fillStyle = shieldColor + "10";
+        ctx.fill();
+
         ctx.restore();
       }
 
@@ -652,28 +687,9 @@ export default function GameCanvas({ active }: { active: boolean }) {
         }
       }
 
-      // HUD for Hearts inside canvas (bottom left corner for example, instead of global react HUD)
-      ctx.fillStyle = "#fff";
-      ctx.font = "20px sans-serif";
-      ctx.textAlign = "left";
-      ctx.fillText(
-        "🪐".repeat(s.vidas) + "🌑".repeat(maxLives - s.vidas),
-        20,
-        canvas.height - 20,
-      );
-
       // Shield bar
       if (s.escudoAtivo) {
         s.framesEscudo--;
-        ctx.fillStyle = "rgba(0, 210, 255, 0.2)";
-        ctx.fillRect(20, canvas.height - 45, 100, 8);
-        ctx.fillStyle = "#00d2ff";
-        ctx.fillRect(
-          20,
-          canvas.height - 45,
-          100 * (s.framesEscudo / s.MAX_FRAMES_ESCUDO),
-          8,
-        );
         if (s.framesEscudo <= 0) {
           s.escudoAtivo = false;
           criarExplosao(
@@ -685,6 +701,17 @@ export default function GameCanvas({ active }: { active: boolean }) {
       }
 
       s.contadorFrames++;
+      // Sync stats to store
+      setCurrentStats({
+        score: s.pontuacao,
+        coins: s.moedasColetadas,
+        level: s.nivel,
+        lives: s.vidas,
+        maxLives: maxLives,
+        isShieldActive: s.escudoAtivo,
+        shieldProgress: s.escudoAtivo ? s.framesEscudo / s.MAX_FRAMES_ESCUDO : 0,
+      });
+
       // Score based on real-time is handled in the loop directly, not strictly frames.
       if (s.contadorFrames % s.intervaloTiro === 0) atirar();
       if (Math.random() < s.chanceSpawnInimigo + s.nivel * 0.003)

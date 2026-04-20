@@ -76,6 +76,10 @@ interface GameState {
   currentScore: number;
   currentCoins: number;
   currentLevel: number;
+  currentLives: number;
+  maxLives: number;
+  isShieldActive: boolean;
+  shieldProgress: number; // 0 to 1
   isPaused: boolean;
   isSettingsOpen: boolean;
   isAdminOpen: boolean;
@@ -83,11 +87,18 @@ interface GameState {
     score?: number;
     coins?: number;
     level?: number;
+    lives?: number;
+    maxLives?: number;
+    isShieldActive?: boolean;
+    shieldProgress?: number;
   }) => void;
   setIsPaused: (val: boolean) => void;
   setIsSettingsOpen: (val: boolean) => void;
   setIsAdminOpen: (val: boolean) => void;
 }
+
+import { auth } from "./firebase";
+import { signOut } from "firebase/auth";
 
 export const useGameStore = create<GameState>((set, get) => ({
   screen: "auth",
@@ -133,7 +144,12 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
   },
   
-  logout: () => {
+  logout: async () => {
+    try {
+      await signOut(auth);
+    } catch (error) {
+      console.error("Error signing out", error);
+    }
     set({
       profile: defaultProfile,
       isProfileLoaded: false,
@@ -163,6 +179,10 @@ export const useGameStore = create<GameState>((set, get) => ({
   currentScore: 0,
   currentCoins: 0,
   currentLevel: 1,
+  currentLives: 3,
+  maxLives: 3,
+  isShieldActive: false,
+  shieldProgress: 0,
   isPaused: false,
   isSettingsOpen: false,
   isAdminOpen: false,
@@ -170,7 +190,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       ...state, 
       ...(stats.score !== undefined && { currentScore: stats.score }),
       ...(stats.coins !== undefined && { currentCoins: stats.coins }),
-      ...(stats.level !== undefined && { currentLevel: stats.level })
+      ...(stats.level !== undefined && { currentLevel: stats.level }),
+      ...(stats.lives !== undefined && { currentLives: stats.lives }),
+      ...(stats.maxLives !== undefined && { maxLives: stats.maxLives }),
+      ...(stats.isShieldActive !== undefined && { isShieldActive: stats.isShieldActive }),
+      ...(stats.shieldProgress !== undefined && { shieldProgress: stats.shieldProgress })
   })),
   setIsPaused: (val) => set({ isPaused: val }),
   setIsSettingsOpen: (val) => set({ isSettingsOpen: val }),

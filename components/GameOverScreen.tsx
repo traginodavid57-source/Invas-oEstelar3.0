@@ -15,13 +15,7 @@ import {
   doc,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-
-const SKINS = [
-  { id: "alt", req: 1000, name: "Caçador Estelar" },
-  { id: "neon", req: 2500, name: "Spectro Neon" },
-  { id: "rare", req: 4000, name: "Cruzador Dourado" },
-  { id: "legendary", req: 8000, name: "Lendário" },
-];
+import { SKINS_CONFIG } from "@/lib/skins";
 
 export default function GameOverScreen() {
   const { setScreen, currentScore, profile, updateProfile } = useGameStore();
@@ -43,7 +37,7 @@ export default function GameOverScreen() {
       if (!snap.empty) {
         const d = snap.docs[0];
         if (currentScore > d.data().pontos) {
-          await updateDoc(doc(db, "placar", d.id), { pontos: currentScore });
+           await updateDoc(doc(db, "placar", d.id), { pontos: currentScore });
         }
       } else {
         await addDoc(collection(db, "placar"), {
@@ -60,13 +54,15 @@ export default function GameOverScreen() {
   };
 
   useEffect(() => {
-    // Check for unlocks
+    // Check for unlocks using SKINS_CONFIG mastery skins
     const unlocks: string[] = [];
     const newUnlockedList = [...profile.unlockedSkins];
 
-    SKINS.forEach((skin) => {
+    SKINS_CONFIG.forEach((skin) => {
       if (
-        currentScore >= skin.req &&
+        skin.isMastery &&
+        skin.masteryPoints &&
+        currentScore >= skin.masteryPoints &&
         !profile.unlockedSkins.includes(skin.id)
       ) {
         unlocks.push(skin.name);

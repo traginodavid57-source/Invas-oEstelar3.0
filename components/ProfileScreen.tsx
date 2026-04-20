@@ -2,9 +2,11 @@
 
 import { useGameStore } from "@/lib/store";
 import Button from "@/components/ui/Button";
+import ShipPreview from "@/components/ui/ShipPreview";
+import { SKINS_CONFIG } from "@/lib/skins";
 import { motion } from "motion/react";
 import {
-  ArrowLeft,
+  X,
   User,
   Trophy,
   Gamepad2,
@@ -18,6 +20,9 @@ export default function ProfileScreen() {
   const [isEditingMode, setIsEditingMode] = useState(false);
   const [editedName, setEditedName] = useState(profile.name);
 
+  // Fallback to basic skin if not found
+  const currentSkin = SKINS_CONFIG.find(s => s.id === profile.equippedSkin) || SKINS_CONFIG[0];
+
   const handleSaveName = async () => {
     if (editedName.trim() && editedName.trim() !== profile.name) {
       await updateProfile({ name: editedName.trim() });
@@ -30,9 +35,9 @@ export default function ProfileScreen() {
       <div className="flex items-center justify-between mb-6">
         <button
           onClick={() => setScreen("menu")}
-          className="w-12 h-12 glass rounded-full flex items-center justify-center text-white"
+          className="w-12 h-12 glass rounded-full flex items-center justify-center text-white relative z-[150] pointer-events-auto"
         >
-          <ArrowLeft className="w-6 h-6" />
+          <X className="w-6 h-6" />
         </button>
         <h2 className="text-3xl font-black uppercase tracking-[0.2em] text-transparent bg-clip-text bg-gradient-to-r from-[#00d2ff] to-[#c084fc] flex items-center gap-2">
           <User className="w-7 h-7 text-[#00d2ff]" />
@@ -43,8 +48,9 @@ export default function ProfileScreen() {
       <div className="glass-panel p-6 rounded-[2rem] flex flex-col gap-6">
         {/* Name / Avatar Section */}
         <div className="flex items-center gap-4 border-b border-white/10 pb-6">
-          <div className="w-20 h-20 rounded-full bg-gradient-to-br from-[#00d2ff] to-[#c084fc] flex items-center justify-center text-4xl shadow-[0_0_20px_rgba(0,210,255,0.4)] border-2 border-white/20">
-            {profile.avatar}
+          <div className="w-20 h-20 shrink-0 rounded-2xl bg-black/60 flex items-center justify-center shadow-[0_0_20px_rgba(0,210,255,0.2)] border-2 border-white/10 relative overflow-hidden">
+             <div className="absolute inset-0 w-full h-full rounded-2xl blur-[20px] opacity-20 pointer-events-none" style={{ backgroundColor: currentSkin.colors.main }} />
+             <ShipPreview skin={currentSkin} className="w-14 h-14" />
           </div>
           <div className="flex-1">
             {isEditingMode ? (
@@ -67,7 +73,7 @@ export default function ProfileScreen() {
               </div>
             ) : (
               <div className="flex items-center gap-3">
-                <h3 className="text-2xl font-bold text-white uppercase tracking-wider">
+                <h3 className="text-xl sm:text-2xl font-bold text-white uppercase tracking-wider pl-1">
                   {profile.name}
                 </h3>
                 <button
@@ -78,7 +84,7 @@ export default function ProfileScreen() {
                 </button>
               </div>
             )}
-            <p className="text-[#9aaec2] text-sm mt-1 uppercase tracking-widest text-[10px]">
+            <p className="text-[#9aaec2] text-sm mt-1 uppercase tracking-widest text-[10px] pl-1">
               Piloto Registrado
             </p>
           </div>
@@ -115,21 +121,7 @@ export default function ProfileScreen() {
           </div>
         </div>
 
-        <Button 
-          onClick={async () => {
-            try {
-              const { auth } = await import('@/lib/firebase');
-              const { signOut } = await import('firebase/auth');
-              await signOut(auth);
-              useGameStore.getState().logout();
-              window.location.reload(); 
-            } catch (error) {
-              console.error("Erro ao sair da conta:", error);
-            }
-          }} 
-          variant="danger" 
-          className="mt-4"
-        >
+        <Button onClick={() => useGameStore.getState().logout()} variant="danger" className="mt-4">
           Sair da Conta
         </Button>
       </div>

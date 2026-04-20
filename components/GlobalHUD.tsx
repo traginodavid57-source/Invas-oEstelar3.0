@@ -16,6 +16,8 @@ import {
 import { motion, AnimatePresence } from "motion/react";
 import { useState } from "react";
 import Button from "./ui/Button";
+import { doc, updateDoc, increment, getDoc } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 
 export default function GlobalHUD() {
   const {
@@ -24,6 +26,10 @@ export default function GlobalHUD() {
     currentScore,
     currentCoins,
     currentLevel,
+    currentLives,
+    maxLives,
+    isShieldActive,
+    shieldProgress,
     setScreen,
     isPaused,
     setIsPaused,
@@ -73,37 +79,101 @@ export default function GlobalHUD() {
   return (
     <>
       <div className="absolute top-0 left-0 w-full p-4 z-50 flex justify-between items-start pointer-events-none">
-        {/* Player Info (Left) */}
-        <motion.div
-          initial={{ y: -50, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          className="glass rounded-2xl p-2.5 flex items-center gap-3 pointer-events-auto cursor-pointer border border-[#00d2ff]/30 shadow-[0_0_15px_rgba(0,210,255,0.2)]"
-          onClick={() => {
-            if (screen !== "game") setScreen("profile");
-          }}
-        >
-          <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#00d2ff] to-[#c084fc] flex items-center justify-center text-xl shadow-[0_0_15px_rgba(0,210,255,0.5)] border border-white/20 relative overflow-hidden">
-            <span className="relative z-10">{profile.avatar}</span>
-            <div className="absolute inset-0 bg-black/20" />
-          </div>
-          <div className="flex flex-col pr-2">
-            <span className="text-[10px] text-[#00d2ff] uppercase tracking-[0.2em] font-orbitron font-bold">
-              {profile.name}
-            </span>
-            <div className="flex items-center gap-3 mt-0.5">
-              <span className="text-white text-sm font-bold flex items-center gap-1 drop-shadow-[0_0_8px_rgba(255,215,0,0.8)]">
-                <Coins className="w-3 h-3 text-yellow-500" />
-                {screen === "game" ? profile.coins + currentCoins : profile.coins}
+        {screen === "game" ? (
+          /* NEW COMPACT HUD BLOCK */
+          <motion.div
+            initial={{ x: -100, opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            className="pointer-events-auto bg-black/40 backdrop-blur-md border border-white/20 rounded-2xl p-4 flex flex-col gap-3 min-w-[160px] shadow-[0_8px_32px_0_rgba(0,0,0,0.8)]"
+          >
+            <div className="flex flex-col">
+              <span className="text-[10px] text-[#00d2ff] uppercase tracking-[0.2em] font-orbitron font-bold opacity-80">
+                Piloto
               </span>
-              {screen === "game" && (
-                <span className="text-white text-sm font-bold flex items-center gap-1 drop-shadow-[0_0_8px_rgba(0,255,170,0.8)]">
-                  <Trophy className="w-3 h-3 text-[#00ffaa]" />
-                  {currentScore}
-                </span>
-              )}
+              <span className="text-white text-sm font-bold uppercase tracking-wider font-orbitron">
+                {profile.name}
+              </span>
             </div>
-          </div>
-        </motion.div>
+
+            <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+              <div className="flex flex-col">
+                 <div className="flex items-center gap-1.5">
+                   <Trophy className="w-3.5 h-3.5 text-[#00ffaa]" />
+                   <span className="text-white text-sm font-bold font-mono">{currentScore}</span>
+                 </div>
+                 <span className="text-[8px] text-white/40 uppercase tracking-widest font-bold">Score</span>
+              </div>
+              <div className="flex flex-col">
+                 <div className="flex items-center gap-1.5">
+                   <span className="text-lg leading-none">🪐</span>
+                   <span className="text-white text-sm font-bold font-mono">{currentLives}</span>
+                 </div>
+                 <span className="text-[8px] text-white/40 uppercase tracking-widest font-bold">Vidas</span>
+              </div>
+              <div className="flex flex-col">
+                 <div className="flex items-center gap-1.5">
+                   <Coins className="w-3.5 h-3.5 text-[#facc15]" />
+                   <span className="text-white text-sm font-bold font-mono">{profile.coins + currentCoins}</span>
+                 </div>
+                 <span className="text-[8px] text-white/40 uppercase tracking-widest font-bold">Moedas</span>
+              </div>
+              <div className="flex flex-col">
+                 <div className="flex items-center gap-1.5">
+                   <Target className="w-3.5 h-3.5 text-[#c084fc]" />
+                   <span className="text-white text-sm font-bold font-mono">{currentLevel}</span>
+                 </div>
+                 <span className="text-[8px] text-white/40 uppercase tracking-widest font-bold">Nível</span>
+              </div>
+            </div>
+
+            {/* Shield Bar */}
+            <AnimatePresence>
+              {isShieldActive && (
+                <motion.div 
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  className="pt-2 border-t border-white/10 flex flex-col gap-1"
+                >
+                  <div className="flex justify-between items-center text-[8px] uppercase tracking-widest font-bold">
+                    <span className="text-[#00d2ff]">Escudo Ativo</span>
+                    <span className="text-white">{(shieldProgress * 100).toFixed(0)}%</span>
+                  </div>
+                  <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden">
+                    <motion.div 
+                      className="h-full bg-gradient-to-r from-[#00d2ff] to-[#00ffaa] shadow-[0_0_8px_rgba(0,210,255,0.6)]"
+                      style={{ width: `${shieldProgress * 100}%` }}
+                    />
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </motion.div>
+        ) : (
+          /* OLD MENU HUD INFO */
+          <motion.div
+            initial={{ y: -50, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            className="glass rounded-2xl p-2.5 flex items-center gap-3 pointer-events-auto cursor-pointer border border-[#00d2ff]/30 shadow-[0_0_15px_rgba(0,210,255,0.2)]"
+            onClick={() => setScreen("profile")}
+          >
+            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#00d2ff] to-[#c084fc] flex items-center justify-center text-xl shadow-[0_0_15px_rgba(0,210,255,0.5)] border border-white/20 relative overflow-hidden">
+              <span className="relative z-10">{profile.avatar}</span>
+              <div className="absolute inset-0 bg-black/20" />
+            </div>
+            <div className="flex flex-col pr-2">
+              <span className="text-[10px] text-[#00d2ff] uppercase tracking-[0.2em] font-orbitron font-bold">
+                {profile.name}
+              </span>
+              <div className="flex items-center gap-3 mt-0.5">
+                <span className="text-white text-sm font-bold flex items-center gap-1 drop-shadow-[0_0_8px_rgba(255,215,0,0.8)]">
+                  <Coins className="w-3 h-3 text-yellow-500" />
+                  {profile.coins}
+                </span>
+              </div>
+            </div>
+          </motion.div>
+        )}
 
         {/* Action (Right) */}
         <div className="flex flex-col gap-3 pointer-events-auto items-end">
@@ -129,17 +199,6 @@ export default function GlobalHUD() {
             >
               <Settings className="w-5 h-5 text-[#00d2ff]" />
             </motion.button>
-          )}
-
-          {screen === "game" && (
-            <div className="glass rounded-xl px-3 py-1.5 flex flex-col items-end border border-[#00d2ff]/30">
-              <span className="text-[10px] text-[#9aaec2] uppercase tracking-[0.2em] font-orbitron font-bold">
-                Nível
-              </span>
-              <span className="text-[#a0e9ff] text-sm font-bold drop-shadow-[0_0_8px_rgba(0,210,255,0.8)]">
-                {currentLevel}
-              </span>
-            </div>
           )}
         </div>
       </div>
@@ -190,11 +249,11 @@ export default function GlobalHUD() {
               initial={{ scale: 0.9, y: 20 }}
               animate={{ scale: 1, y: 0 }}
               exit={{ scale: 0.9, y: 20 }}
-              className="w-full max-w-sm glass p-6 rounded-[2rem] border-2 border-[#c084fc]/30 shadow-[0_0_30px_rgba(192,132,252,0.2)] relative"
+              className="w-full max-w-sm glass p-6 rounded-[2rem] border-2 border-[#c084fc]/30 shadow-[0_0_30px_rgba(192,132,252,0.2)] relative pointer-events-auto"
             >
               <button
                 onClick={() => setIsSettingsOpen(false)}
-                className="absolute top-4 right-4 w-10 h-10 bg-white/5 rounded-full flex items-center justify-center text-white/50 hover:text-white border border-white/10 active:scale-95 transition-all"
+                className="absolute top-4 right-4 w-10 h-10 bg-black/80 rounded-full flex items-center justify-center text-white border border-white/20 z-[150] hover:bg-black/90 transition-all pointer-events-auto"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -287,14 +346,14 @@ export default function GlobalHUD() {
               initial={{ scale: 0.9, y: 20 }}
               animate={{ scale: 1, y: 0 }}
               exit={{ scale: 0.9, y: 20 }}
-              className="w-full max-w-sm glass p-6 rounded-[2rem] border-2 border-red-500/50 shadow-[0_0_30px_rgba(255,0,0,0.2)] relative"
+              className="w-full max-w-sm glass p-6 rounded-[2rem] border-2 border-red-500/50 shadow-[0_0_30px_rgba(255,0,0,0.2)] relative pointer-events-auto"
             >
               <button 
                 onClick={() => {
                   setShowAdminAuth(false);
                   setAuthError(false);
                 }}
-                className="absolute top-4 right-4 w-10 h-10 bg-white/5 rounded-full flex items-center justify-center text-white/50 hover:text-white border border-white/10 active:scale-95 transition-all"
+                className="absolute top-4 right-4 w-10 h-10 bg-black/80 rounded-full flex items-center justify-center text-white border border-white/20 z-[150] hover:bg-black/90 transition-all pointer-events-auto"
               >
                  <X className="w-5 h-5" />
               </button>
@@ -331,32 +390,78 @@ export default function GlobalHUD() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="absolute inset-0 bg-[#05020a]/95 backdrop-blur-xl z-[110] flex flex-col items-center p-6 pb-20 justify-center"
+            className="absolute inset-0 bg-[#05020a]/95 backdrop-blur-xl z-[120] flex flex-col items-center p-6 pb-20 justify-center"
           >
             <motion.div 
               initial={{ scale: 0.9, y: 20 }}
               animate={{ scale: 1, y: 0 }}
               exit={{ scale: 0.9, y: 20 }}
-              className="w-full max-w-sm glass p-6 rounded-[2rem] border-2 border-red-500/50 shadow-[0_0_30px_rgba(255,0,0,0.2)] relative max-h-[80vh] overflow-y-auto"
+              className="w-full max-w-sm glass p-6 rounded-[2rem] border-2 border-red-500/50 shadow-[0_0_30px_rgba(255,0,0,0.2)] relative max-h-[80vh] overflow-y-auto pointer-events-auto"
             >
+              {/* BOTÃO X CORRIGIDO - Agora com Z-Index alto */}
               <button 
                 onClick={() => setIsAdminOpen(false)}
-                className="sticky top-0 float-right w-10 h-10 bg-black/80 rounded-full flex items-center justify-center text-white/50 hover:text-white border border-white/10 active:scale-95 transition-all z-10"
+                className="sticky top-0 float-right w-10 h-10 bg-black/80 rounded-full flex items-center justify-center text-white border border-white/20 z-[150] hover:bg-black/90 transition-all pointer-events-auto"
               >
                 <X className="w-5 h-5" />
               </button>
 
               <h2 className="text-2xl font-bold font-orbitron uppercase tracking-[0.2em] text-red-500 mb-8 text-center drop-shadow-[0_0_10px_rgba(255,0,0,0.5)]">
-                ADMIN INFO
+                COMANDO CENTRAL
               </h2>
 
               <div className="flex flex-col gap-8">
+                 {/* NOVA SEÇÃO: TRANSFERIR MOEDAS */}
+                 <div className="flex flex-col gap-2 bg-red-500/10 p-4 rounded-2xl border border-red-500/20">
+                    <h3 className="text-white/70 text-[10px] uppercase font-bold tracking-widest font-orbitron mb-2">Enviar Recursos (Global)</h3>
+                    <input 
+                      id="targetPlayerId"
+                      placeholder="ID do Piloto Destino" 
+                      className="bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-white text-xs w-full focus:outline-none"
+                    />
+                    <input 
+                      id="coinAmount"
+                      type="number"
+                      placeholder="Quantidade de Moedas" 
+                      className="bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-white text-xs w-full mt-2 focus:outline-none"
+                    />
+                    <Button variant="danger" className="text-[10px] py-2 mt-4" onClick={async () => {
+                      const idEl = document.getElementById('targetPlayerId') as HTMLInputElement;
+                      const amtEl = document.getElementById('coinAmount') as HTMLInputElement;
+                      const id = idEl.value.trim();
+                      const amt = parseInt(amtEl.value);
+                      if (id && amt > 0) {
+                        try {
+                           const targetRef = doc(db, "users", id);
+                           const targetSnap = await getDoc(targetRef);
+                           if (!targetSnap.exists()) {
+                             alert("Piloto não encontrado!");
+                             return;
+                           }
+                           await updateDoc(targetRef, {
+                             coins: increment(amt)
+                           });
+                           alert(`Sucesso! ${amt} moedas enviadas para o piloto ${id}.`);
+                           idEl.value = "";
+                           amtEl.value = "";
+                        } catch (e) {
+                           alert("Erro ao transferir moedas.");
+                        }
+                      }
+                    }}>
+                      EXECUTAR TRANSFERÊNCIA
+                    </Button>
+                 </div>
                  
                  <div className="flex flex-col gap-2">
-                    <h3 className="text-white/50 text-xs uppercase tracking-widest font-bold font-orbitron mb-2">Controles de Jogador</h3>
+                    <h3 className="text-white/50 text-xs uppercase tracking-widest font-bold font-orbitron mb-2">Controles Pessoais</h3>
                     <Button variant="secondary" onClick={() => gainCoins(1000)}>
-                      Adicionar +1000 Moedas
+                       +1000 Moedas para MIM
                     </Button>
+                 </div>
+
+                 <div className="flex flex-col gap-2">
+                    <h3 className="text-white/50 text-xs uppercase tracking-widest font-bold font-orbitron mb-2">Manipulação em Partida</h3>
                     <Button variant="secondary" onClick={() => {
                         const GameAPI = (window as any).GameAPI;
                         if(GameAPI) GameAPI.addScore(1000);
@@ -379,7 +484,7 @@ export default function GlobalHUD() {
                  </div>
 
                  <div className="flex flex-col gap-2">
-                    <h3 className="text-white/50 text-xs uppercase tracking-widest font-bold font-orbitron mb-2">Gameplay</h3>
+                    <h3 className="text-white/50 text-xs uppercase tracking-widest font-bold font-orbitron mb-2">Gameplay Avançado</h3>
                     <Button variant="secondary" onClick={() => {
                         const GameAPI = (window as any).GameAPI;
                         if(GameAPI) {
