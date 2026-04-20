@@ -6,6 +6,7 @@ import {
   signInAnonymously,
   onAuthStateChanged,
 } from "firebase/auth";
+import { useRouter } from "next/navigation";
 
 export default function AuthScreen() {
   const [isLogin, setIsLogin] = useState(true);
@@ -14,13 +15,19 @@ export default function AuthScreen() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
-  // 🔥 CORRIGIDO (sem loop infinito)
+  const router = useRouter();
+
+  // 🔥 CONTROLE CORRETO DO LOGIN
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (user) {
         console.log("Logado:", user.uid);
+
+        // 🔥 REDIRECIONA PRO JOGO
+        router.replace("/"); // ou "/game" se tiver outra página
+      } else {
+        setLoading(false);
       }
-      setLoading(false); // sempre sai do loading
     });
 
     return () => unsubscribe();
@@ -34,7 +41,6 @@ export default function AuthScreen() {
       return;
     }
 
-    setLoading(true);
     setError("");
 
     const fakeEmail = username + "@game.com";
@@ -46,8 +52,6 @@ export default function AuthScreen() {
         await createUserWithEmailAndPassword(auth, fakeEmail, password);
       }
     } catch (err: any) {
-      setLoading(false);
-
       if (err.code === "auth/email-already-in-use") {
         setError("Usuário já existe.");
       } else if (
@@ -58,24 +62,20 @@ export default function AuthScreen() {
       } else {
         setError("Erro ao conectar com o servidor.");
       }
-
-      console.error(err);
     }
   };
 
   const handleGuest = async () => {
-    setLoading(true);
     setError("");
 
     try {
       await signInAnonymously(auth);
-    } catch (err) {
-      setLoading(false);
+    } catch {
       setError("Erro ao entrar como convidado.");
     }
   };
 
-  // 🔥 LOADING SIMPLES (igual anterior)
+  // 🚀 LOADING ESTILO ANTIGO
   if (loading) {
     return (
       <div
@@ -85,36 +85,38 @@ export default function AuthScreen() {
           alignItems: "center",
           justifyContent: "center",
           flexDirection: "column",
-          background: "#05020a",
+          background: "radial-gradient(circle, #0a0514, #05020a)",
           color: "#00d2ff",
         }}
       >
         <div
           style={{
-            fontSize: "70px",
+            width: "80px",
+            height: "80px",
+            borderRadius: "20px",
+            background: "linear-gradient(135deg, #00d2ff, #c084fc)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: "40px",
+            boxShadow: "0 0 25px rgba(0,210,255,0.6)",
+            animation: "pulse 1.5s infinite",
             marginBottom: "20px",
-            animation: "pulse 1.5s ease-in-out infinite",
           }}
         >
           🚀
         </div>
 
-        <p
-          style={{
-            fontSize: "18px",
-            letterSpacing: "2px",
-            opacity: 0.8,
-          }}
-        >
-          Sincronizando...
-        </p>
+        <h2 style={{ letterSpacing: "4px", fontSize: "14px", opacity: 0.8 }}>
+          SINCRONIZANDO...
+        </h2>
 
         <style>
           {`
             @keyframes pulse {
-              0% { transform: scale(1); opacity: 0.7; }
-              50% { transform: scale(1.2); opacity: 1; }
-              100% { transform: scale(1); opacity: 0.7; }
+              0% { transform: scale(1); box-shadow: 0 0 20px rgba(0,210,255,0.4); }
+              50% { transform: scale(1.1); box-shadow: 0 0 40px rgba(192,132,252,0.8); }
+              100% { transform: scale(1); box-shadow: 0 0 20px rgba(0,210,255,0.4); }
             }
           `}
         </style>
@@ -122,7 +124,7 @@ export default function AuthScreen() {
     );
   }
 
-  // 🔥 LOGIN
+  // 🔐 LOGIN ESTILO ANTIGO
   return (
     <div
       style={{
@@ -144,9 +146,25 @@ export default function AuthScreen() {
           padding: "30px",
           backdropFilter: "blur(10px)",
           textAlign: "center",
+          boxShadow: "0 0 40px rgba(192,132,252,0.15)",
         }}
       >
-        <div style={{ fontSize: "40px", marginBottom: "10px" }}>🚀</div>
+        <div
+          style={{
+            width: "70px",
+            height: "70px",
+            margin: "0 auto 20px",
+            borderRadius: "20px",
+            background: "linear-gradient(135deg, #00d2ff, #c084fc)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: "30px",
+            boxShadow: "0 0 20px rgba(0,210,255,0.4)",
+          }}
+        >
+          🚀
+        </div>
 
         <h1 style={{ color: "white", marginBottom: "20px" }}>
           {isLogin ? "Login" : "Cadastro"}
