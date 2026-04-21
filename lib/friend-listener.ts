@@ -28,8 +28,7 @@ export function startFriendListener(uid: string, callback: Function) {
       data.push({ id: doc.id, ...doc.data() });
     });
 
-    console.log("AMIZADES:", data); // debug
-
+    console.log("FRIEND:", data);
     callback(data);
   });
 }
