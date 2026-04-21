@@ -26,12 +26,7 @@ export function startSocialListener(
 ) {
   stopSocialListener();
 
-  if (!uid) {
-    console.warn("[SocialListener] UID inválido");
-    return;
-  }
-
-  console.log(`[SocialListener] Monitorando para: ${uid}`);
+  if (!uid) return;
 
   const q = query(
     collection(db, "social_notifications"),
@@ -40,26 +35,15 @@ export function startSocialListener(
     orderBy("timestamp", "desc")
   );
 
-  try {
-    globalUnsubscribe = onSnapshot(
-      q,
-      (snapshot) => {
-        const invites: GameInvite[] = snapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        } as GameInvite));
+  globalUnsubscribe = onSnapshot(q, (snapshot) => {
+    const invites: GameInvite[] = snapshot.docs.map(doc => ({
+      id: doc.id,
+      ...doc.data()
+    } as GameInvite));
 
-        console.log("GAME:", invites); // debug
-
-        onUpdate(invites);
-      },
-      (error) => {
-        console.error("[SocialListener] Erro:", error);
-      }
-    );
-  } catch (err) {
-    console.error("[SocialListener] Falha:", err);
-  }
+    console.log("GAME:", invites);
+    onUpdate(invites);
+  });
 }
 
 export function stopSocialListener() {
