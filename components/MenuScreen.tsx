@@ -37,11 +37,18 @@ export default function MenuScreen() {
       if (!targetSnap.exists()) {
         alert("Piloto não encontrado!");
       } else {
-        await setDoc(doc(db, "users", profile.id, "friends", friendUid.trim()), {
-          addedAt: Date.now()
+        const normalizedTargetUid = friendUid.trim().toLowerCase();
+        // Send a notification instead of direct request
+        await addDoc(collection(db, "social_notifications"), {
+          type: "friend_request",
+          fromId: profile.id,
+          fromName: profile.name,
+          targetUid: normalizedTargetUid,
+          status: "pending",
+          timestamp: Date.now()
         });
         setFriendUid("");
-        alert("Amigo adicionado com sucesso!");
+        alert("Pedido de aliança enviado!");
       }
     } catch (e) {
       console.error(e);
@@ -360,14 +367,18 @@ export default function MenuScreen() {
                                    createdAt: Date.now()
                                 });
                                 
-                                // Send invitation notification
-                                await addDoc(collection(db, "users", friend.id, "invites"), {
-                                   fromId: profile.id,
-                                   fromName: profile.name,
-                                   sessionId: sessionId,
-                                   mode: isModeChoiceOpen,
-                                   timestamp: Date.now()
-                                });
+                                 // Send invitation notification via unified social collection
+                                 const normalizedFriendUid = friend.id.trim().toLowerCase();
+                                 await addDoc(collection(db, "social_notifications"), {
+                                    type: "game_invite",
+                                    fromId: profile.id, 
+                                    fromName: profile.name,
+                                    targetUid: normalizedFriendUid, 
+                                    status: "pending",
+                                    sessionId: sessionId,
+                                    mode: isModeChoiceOpen,
+                                    timestamp: Date.now()
+                                 });
 
                                 setMultiplayer({
                                    isCoop: true,
