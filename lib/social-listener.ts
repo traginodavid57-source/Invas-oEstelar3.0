@@ -48,11 +48,11 @@ export function startSocialListener(
 
   // 2. Configure Query (Composite index requirement: to, status, createdAt)
   const q = query(
-    collection(db, "convites"),
-    where("to", "==", uid),
-    where("status", "==", "pendente"),
-    orderBy("createdAt", "desc")
-  );
+  collection(db, "social_notifications"),
+  where("targetUid", "==", uid),
+  where("status", "==", "pending"),
+  orderBy("timestamp", "desc")
+);
 
   // 3. Setup Listener
   try {
