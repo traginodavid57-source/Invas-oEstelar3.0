@@ -25,10 +25,15 @@ export function startFriendListener(uid: string, callback: Function) {
     const data: any[] = [];
 
     snapshot.forEach(doc => {
-      data.push({ id: doc.id, ...doc.data() });
+      data.push({
+        id: doc.id,
+        type: "friend_request", // 👈 GARANTE QUE É AMIZADE
+        ...doc.data()
+      });
     });
 
     console.log("FRIEND:", data);
+
     callback(data);
   });
 }
