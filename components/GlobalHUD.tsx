@@ -14,7 +14,7 @@ import {
   Globe,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Button from "./ui/Button";
 import { doc, updateDoc, increment, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
@@ -38,12 +38,25 @@ export default function GlobalHUD() {
     isAdminOpen,
     setIsAdminOpen,
     updateProfile,
-    gainCoins
+    gainCoins,
+    gameMode,
+    bossHp,
+    bossMaxHp,
+    multiplayer
   } = useGameStore();
+
+  const gift = useGameStore(s => s.lastGift);
+  const setLastGift = useGameStore(s => s.setLastGift);
 
   const [showAdminAuth, setShowAdminAuth] = useState(false);
   const [adminPassword, setAdminPassword] = useState("");
   const [authError, setAuthError] = useState(false);
+  useEffect(() => {
+    if (gift && gift.timestamp) {
+      const msg = `${gift.from || 'Um piloto'} te enviou ${gift.amount} moedas!\n\nMotivo: ${gift.message || "Presente Estelar"}`;
+      window.alert(msg);
+    }
+  }, [gift]);
 
   const handleAdminAuth = () => {
     if (adminPassword === "estelar2024") {
@@ -78,102 +91,165 @@ export default function GlobalHUD() {
 
   return (
     <>
-      <div className="absolute top-0 left-0 w-full p-4 z-50 flex justify-between items-start pointer-events-none">
-        {screen === "game" ? (
-          /* NEW COMPACT HUD BLOCK */
+      {/* Gift Notification Modal */}
+      <AnimatePresence>
+        {gift && (
           <motion.div
-            initial={{ x: -100, opacity: 0 }}
-            animate={{ x: 0, opacity: 1 }}
-            className="pointer-events-auto bg-black/40 backdrop-blur-md border border-white/20 rounded-2xl p-4 flex flex-col gap-3 min-w-[160px] shadow-[0_8px_32px_0_rgba(0,0,0,0.8)]"
+            initial={{ opacity: 0, scale: 0.9, y: 50 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.9, y: 50 }}
+            className="fixed inset-0 z-[200] flex items-center justify-center p-6 bg-black/40 backdrop-blur-sm"
           >
-            <div className="flex flex-col">
-              <span className="text-[10px] text-[#00d2ff] uppercase tracking-[0.2em] font-orbitron font-bold opacity-80">
-                Piloto
-              </span>
-              <span className="text-white text-sm font-bold uppercase tracking-wider font-orbitron">
-                {profile.name}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-x-4 gap-y-2">
-              <div className="flex flex-col">
-                 <div className="flex items-center gap-1.5">
-                   <Trophy className="w-3.5 h-3.5 text-[#00ffaa]" />
-                   <span className="text-white text-sm font-bold font-mono">{currentScore}</span>
-                 </div>
-                 <span className="text-[8px] text-white/40 uppercase tracking-widest font-bold">Score</span>
+            <div className="glass-panel p-8 rounded-[2rem] border-2 border-yellow-500/50 shadow-[0_0_50px_rgba(255,215,0,0.3)] max-w-sm w-full text-center flex flex-col items-center gap-4">
+              <div className="w-16 h-16 rounded-full bg-yellow-500/20 flex items-center justify-center mb-2">
+                <Coins className="w-8 h-8 text-yellow-500 animate-bounce" />
               </div>
-              <div className="flex flex-col">
-                 <div className="flex items-center gap-1.5">
-                   <span className="text-lg leading-none">🪐</span>
-                   <span className="text-white text-sm font-bold font-mono">{currentLives}</span>
-                 </div>
-                 <span className="text-[8px] text-white/40 uppercase tracking-widest font-bold">Vidas</span>
-              </div>
-              <div className="flex flex-col">
-                 <div className="flex items-center gap-1.5">
-                   <Coins className="w-3.5 h-3.5 text-[#facc15]" />
-                   <span className="text-white text-sm font-bold font-mono">{profile.coins + currentCoins}</span>
-                 </div>
-                 <span className="text-[8px] text-white/40 uppercase tracking-widest font-bold">Moedas</span>
-              </div>
-              <div className="flex flex-col">
-                 <div className="flex items-center gap-1.5">
-                   <Target className="w-3.5 h-3.5 text-[#c084fc]" />
-                   <span className="text-white text-sm font-bold font-mono">{currentLevel}</span>
-                 </div>
-                 <span className="text-[8px] text-white/40 uppercase tracking-widest font-bold">Nível</span>
-              </div>
-            </div>
-
-            {/* Shield Bar */}
-            <AnimatePresence>
-              {isShieldActive && (
-                <motion.div 
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: "auto", opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  className="pt-2 border-t border-white/10 flex flex-col gap-1"
-                >
-                  <div className="flex justify-between items-center text-[8px] uppercase tracking-widest font-bold">
-                    <span className="text-[#00d2ff]">Escudo Ativo</span>
-                    <span className="text-white">{(shieldProgress * 100).toFixed(0)}%</span>
-                  </div>
-                  <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden">
-                    <motion.div 
-                      className="h-full bg-gradient-to-r from-[#00d2ff] to-[#00ffaa] shadow-[0_0_8px_rgba(0,210,255,0.6)]"
-                      style={{ width: `${shieldProgress * 100}%` }}
-                    />
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </motion.div>
-        ) : (
-          /* OLD MENU HUD INFO */
-          <motion.div
-            initial={{ y: -50, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            className="glass rounded-2xl p-2.5 flex items-center gap-3 pointer-events-auto cursor-pointer border border-[#00d2ff]/30 shadow-[0_0_15px_rgba(0,210,255,0.2)]"
-            onClick={() => setScreen("profile")}
-          >
-            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#00d2ff] to-[#c084fc] flex items-center justify-center text-xl shadow-[0_0_15px_rgba(0,210,255,0.5)] border border-white/20 relative overflow-hidden">
-              <span className="relative z-10">{profile.avatar}</span>
-              <div className="absolute inset-0 bg-black/20" />
-            </div>
-            <div className="flex flex-col pr-2">
-              <span className="text-[10px] text-[#00d2ff] uppercase tracking-[0.2em] font-orbitron font-bold">
-                {profile.name}
-              </span>
-              <div className="flex items-center gap-3 mt-0.5">
-                <span className="text-white text-sm font-bold flex items-center gap-1 drop-shadow-[0_0_8px_rgba(255,215,0,0.8)]">
-                  <Coins className="w-3 h-3 text-yellow-500" />
-                  {profile.coins}
+              <h2 className="text-2xl font-black text-white uppercase tracking-tighter">
+                Você recebeu recursos!
+              </h2>
+              {gift.from && (
+                <span className="text-[10px] text-yellow-500 font-bold uppercase tracking-widest -mt-2">
+                  Enviado por: {gift.from}
                 </span>
+              )}
+              <div className="text-4xl font-black text-[#00ffaa] drop-shadow-[0_0_10px_rgba(0,255,170,0.5)]">
+                +{gift.amount}
               </div>
+              <p className="text-white/60 text-sm italic py-4 border-y border-white/10 w-full">
+                &quot;{gift.message}&quot;
+              </p>
+              <Button variant="primary" className="w-full mt-4" onClick={() => setLastGift(null)}>
+                AGRADECER
+              </Button>
             </div>
           </motion.div>
         )}
+      </AnimatePresence>
+
+      <div className="absolute top-0 left-0 w-full p-6 z-50 flex justify-between items-start pointer-events-none">
+        {/* Left Side: HUD / Partner */}
+        <div className="flex flex-col gap-4">
+          {screen === "game" && (
+            /* NEW COMPACT HUD BLOCK */
+            <motion.div
+              initial={{ x: -100, opacity: 0 }}
+              animate={{ x: 0, opacity: 1 }}
+              className="pointer-events-auto bg-black/40 backdrop-blur-md border border-white/20 rounded-2xl p-4 flex flex-col gap-3 min-w-[160px] shadow-[0_8px_32px_0_rgba(0,0,0,0.8)]"
+            >
+              <div className="flex flex-col">
+                <span className="text-[10px] text-[#00d2ff] uppercase tracking-[0.2em] font-orbitron font-bold opacity-80">
+                  Piloto
+                </span>
+                <span className="text-white text-sm font-bold uppercase tracking-wider font-orbitron">
+                  {profile.name}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+                <div className="flex flex-col">
+                   <div className="flex items-center gap-1.5">
+                     <Trophy className="w-3.5 h-3.5 text-[#00ffaa]" />
+                     <span className="text-white text-sm font-bold font-mono">{currentScore}</span>
+                   </div>
+                   <span className="text-[8px] text-white/40 uppercase tracking-widest font-bold">Pontos</span>
+                </div>
+                <div className="flex flex-col">
+                   <div className="flex items-center gap-1.5">
+                     <span className="text-lg leading-none">🪐</span>
+                     <span className="text-white text-sm font-bold font-mono">{currentLives}</span>
+                   </div>
+                   <span className="text-[8px] text-white/40 uppercase tracking-widest font-bold">Vidas</span>
+                </div>
+                <div className="flex flex-col">
+                   <div className="flex items-center gap-1.5">
+                     <Coins className="w-3.5 h-3.5 text-[#facc15]" />
+                     <span className="text-white text-sm font-bold font-mono">{profile.coins + currentCoins}</span>
+                   </div>
+                   <span className="text-[8px] text-white/40 uppercase tracking-widest font-bold">Moedas</span>
+                </div>
+                <div className="flex flex-col">
+                   <div className="flex items-center gap-1.5">
+                     <Target className="w-3.5 h-3.5 text-[#c084fc]" />
+                     <span className="text-white text-sm font-bold font-mono">{currentLevel}</span>
+                   </div>
+                   <span className="text-[8px] text-white/40 uppercase tracking-widest font-bold">Nível</span>
+                </div>
+              </div>
+
+              {/* Shield Bar */}
+              <AnimatePresence>
+                {isShieldActive && (
+                  <motion.div 
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: "auto", opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    className="pt-2 border-t border-white/10 flex flex-col gap-1"
+                  >
+                    <div className="flex justify-between items-center text-[8px] uppercase tracking-widest font-bold">
+                      <span className="text-[#00d2ff]">Escudo Ativo</span>
+                      <span className="text-white">{(shieldProgress * 100).toFixed(0)}%</span>
+                    </div>
+                    <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden">
+                      <motion.div 
+                        className="h-full bg-gradient-to-r from-[#00d2ff] to-[#00ffaa] shadow-[0_0_8px_rgba(0,210,255,0.6)]"
+                        style={{ width: `${shieldProgress * 100}%` }}
+                      />
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </motion.div>
+          )}
+
+          {/* Partner HUD (COOP) */}
+          <AnimatePresence>
+            {screen === "game" && multiplayer.isCoop && multiplayer.partner && (
+               <motion.div
+                initial={{ x: -100, opacity: 0 }}
+                animate={{ x: 0, opacity: 1 }}
+                exit={{ x: -100, opacity: 0 }}
+                className="pointer-events-auto bg-black/40 backdrop-blur-md border border-purple-500/30 rounded-2xl p-4 flex flex-col gap-3 min-w-[140px]"
+              >
+                <div className="flex flex-col">
+                  <span className="text-[10px] text-purple-400 uppercase tracking-widest font-bold">Aliado</span>
+                  <span className="text-white text-xs font-bold truncate max-w-[100px]">{multiplayer.partner.name}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                   <span className="text-sm">🪐</span>
+                   <span className={`text-sm font-bold font-mono ${multiplayer.partner.isDead ? 'text-red-500' : 'text-white'}`}>
+                     {multiplayer.partner.isDead ? 'ABATIDO' : multiplayer.partner.lives}
+                   </span>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
+        {/* Boss HP Bar */}
+        <AnimatePresence>
+          {screen === "game" && gameMode === "boss" && bossMaxHp > 0 && (
+            <motion.div
+              initial={{ y: -100, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: -100, opacity: 0 }}
+              className="absolute top-8 left-1/2 -translate-x-1/2 w-full max-w-md px-6 pointer-events-auto"
+            >
+              <div className="flex flex-col gap-1.5">
+                <div className="flex justify-between items-end">
+                   <span className="text-red-500 font-black uppercase tracking-[0.2em] text-xs drop-shadow-[0_0_8px_rgba(255,0,0,0.4)]">Meteoro Titã</span>
+                   <span className="text-white/60 font-mono text-[10px]">{Math.ceil(bossHp)} / {bossMaxHp} HP</span>
+                </div>
+                <div className="w-full h-3 bg-black/60 rounded-full border border-red-500/30 overflow-hidden shadow-[0_0_15px_rgba(255,0,0,0.2)]">
+                  <motion.div 
+                    initial={{ width: "100%" }}
+                    animate={{ width: `${(bossHp / bossMaxHp) * 100}%` }}
+                    className="h-full bg-gradient-to-r from-red-600 to-red-400"
+                  />
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Action (Right) */}
         <div className="flex flex-col gap-3 pointer-events-auto items-end">
@@ -195,9 +271,22 @@ export default function GlobalHUD() {
               whileHover={{ scale: 1.05 }}
               whileTap={{ scale: 0.95 }}
               onClick={handleSettingsClick}
-              className="w-11 h-11 glass rounded-2xl flex items-center justify-center text-white border border-[#00d2ff]/30 shadow-[0_0_15px_rgba(0,210,255,0.2)]"
+              className="w-11 h-11 glass rounded-2xl flex items-center justify-center text-white border border-[#00d2ff]/30 shadow-[0_0_15px_rgba(160,233,255,0.3)]"
             >
               <Settings className="w-5 h-5 text-[#00d2ff]" />
+            </motion.button>
+          )}
+          
+          {/* Settings button in game too? You have it twice in the previous logic if paused. 
+              Let's keep it clean: One gear on right always. */}
+          {screen === "game" && (
+            <motion.button
+              whileHover={{ scale: 1.05 }}
+              whileTap={{ scale: 0.95 }}
+              onClick={handleSettingsClick}
+              className="w-10 h-10 glass rounded-xl flex items-center justify-center text-white/60 border border-white/10"
+            >
+              <Settings className="w-4 h-4" />
             </motion.button>
           )}
         </div>
@@ -427,11 +516,19 @@ export default function GlobalHUD() {
                       placeholder="Quantidade de Moedas" 
                       className="bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-white text-xs w-full mt-2 focus:outline-none"
                     />
+                    <input 
+                      id="transferReason"
+                      placeholder="Motivo ou Mensagem" 
+                      className="bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-white text-xs w-full mt-2 focus:outline-none"
+                    />
                     <Button variant="danger" className="text-[10px] py-2 mt-4" onClick={async () => {
                       const idEl = document.getElementById('targetPlayerId') as HTMLInputElement;
                       const amtEl = document.getElementById('coinAmount') as HTMLInputElement;
+                      const msgEl = document.getElementById('transferReason') as HTMLInputElement;
                       const id = idEl.value.trim();
                       const amt = parseInt(amtEl.value);
+                      const msg = msgEl.value.trim() || "Presente Estelar";
+
                       if (id && amt > 0) {
                         try {
                            const targetRef = doc(db, "users", id);
@@ -441,11 +538,18 @@ export default function GlobalHUD() {
                              return;
                            }
                            await updateDoc(targetRef, {
-                             coins: increment(amt)
+                             coins: increment(amt),
+                             lastGift: {
+                               from: profile.name + " (Admin)",
+                               amount: amt,
+                               message: msg,
+                               timestamp: Date.now()
+                             }
                            });
                            alert(`Sucesso! ${amt} moedas enviadas para o piloto ${id}.`);
                            idEl.value = "";
                            amtEl.value = "";
+                           msgEl.value = "";
                         } catch (e) {
                            alert("Erro ao transferir moedas.");
                         }

@@ -17,16 +17,57 @@ import {
   Palette,
   CheckCircle2,
   Sparkles,
-  Trophy
+  Trophy,
+  FastForward,
 } from "lucide-react";
 
-// Existing upgrades
+// Updated upgrades 3.0
 const UPGRADES = [
-  { id: "damageLevel", name: "Dano do Tiro", icon: Zap, color: "text-yellow-400", glow: "shadow-yellow-400/20", basePrice: 100 },
-  { id: "speedLevel", name: "Velocidade", icon: ArrowUpCircle, color: "text-[#00d2ff]", glow: "shadow-[#00d2ff]/20", basePrice: 100 },
-  { id: "shieldTimeLevel", name: "Duração Escudo", icon: Shield, color: "text-[#00ffaa]", glow: "shadow-[#00ffaa]/20", basePrice: 150 },
-  { id: "coinMultiplierLevel", name: "Multiplicador", icon: Coins, color: "text-[#c084fc]", glow: "shadow-[#c084fc]/20", basePrice: 200 },
-  { id: "extraLifeLevel", name: "Vidas Extras", icon: Heart, color: "text-red-400", glow: "shadow-red-400/20", basePrice: 500 },
+  { 
+    id: "velocidadeTiro", 
+    name: "Velocidade de Disparo", 
+    desc: "Aumenta a velocidade com que o projétil atravessa a tela.",
+    icon: FastForward, 
+    color: "text-[#00d2ff]", 
+    glow: "shadow-[#00d2ff]/20", 
+    basePrice: 100 
+  },
+  { 
+    id: "cadenciaTiro", 
+    name: "Cadência de Tiro", 
+    desc: "Reduz o tempo de espera entre um tiro e outro (atira mais rápido).",
+    icon: Zap, 
+    color: "text-yellow-400", 
+    glow: "shadow-yellow-400/20", 
+    basePrice: 100 
+  },
+  { 
+    id: "duracaoEscudo", 
+    name: "Duração de Escudo", 
+    desc: "O escudo hexagonal permanece ativo por mais tempo.",
+    icon: Shield, 
+    color: "text-[#00ffaa]", 
+    glow: "shadow-[#00ffaa]/20", 
+    basePrice: 100 
+  },
+  { 
+    id: "multiplicador", 
+    name: "Multiplicador de Ganhos", 
+    desc: "Aumenta a taxa de pontos e moedas recebidos durante o jogo.",
+    icon: Coins, 
+    color: "text-[#c084fc]", 
+    glow: "shadow-[#c084fc]/20", 
+    basePrice: 100 
+  },
+  { 
+    id: "vidasExtras", 
+    name: "Vidas Extras (🪐)", 
+    desc: "Aumenta a quantidade máxima de vidas (planetas) que você pode ter.",
+    icon: Heart, 
+    color: "text-red-400", 
+    glow: "shadow-red-400/20", 
+    basePrice: 100 
+  },
 ] as const;
 
 export default function ShopScreen() {
@@ -53,13 +94,9 @@ export default function ShopScreen() {
   }, [profile.highScore, profile.unlockedSkins, updateProfile]);
 
   const handleBuyUpgrade = async (id: keyof typeof profile.upgrades, basePrice: number) => {
-    const currentLevel = profile.upgrades[id];
-    let cost = Math.floor(basePrice * Math.pow(1.5, currentLevel - 1));
-    
-    // Niveis 10-15 sao mais caros
-    if (currentLevel >= 10) {
-      cost = Math.floor(basePrice * Math.pow(1.9, currentLevel - 1));
-    }
+    const currentLevel = profile.upgrades[id] || 1;
+    // Progressão suave: custo total lvl 15 ~ 70-80k
+    const cost = Math.floor(basePrice * Math.pow(1.55, currentLevel - 1));
 
     if (profile.coins >= cost && currentLevel < 15) {
       await updateProfile({
@@ -237,25 +274,26 @@ export default function ShopScreen() {
           {activeTab === "upgrades" && (
             <motion.div key="upgrades" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} className="flex flex-col gap-4">
               {UPGRADES.map((upg) => {
-                const currentLevel = profile.upgrades[upg.id];
+                const currentLevel = profile.upgrades[upg.id] || 1;
                 const isMax = currentLevel >= 15;
-                let cost = Math.floor(upg.basePrice * Math.pow(1.5, currentLevel - 1));
-                if (currentLevel >= 10) {
-                  cost = Math.floor(upg.basePrice * Math.pow(1.9, currentLevel - 1));
-                }
+                const cost = Math.floor(upg.basePrice * Math.pow(1.55, currentLevel - 1));
                 const canAfford = profile.coins >= cost;
 
                 return (
                   <div key={upg.id} className={`flex flex-col p-4 rounded-[1.5rem] bg-gradient-to-br from-white/5 to-white/5 border border-white/10 shadow-lg ${upg.glow}`}>
                     <div className="flex justify-between items-start mb-3">
                       <div className="flex items-center gap-3">
-                        <div className={`w-10 h-10 rounded-full flex items-center justify-center bg-black/40 border border-white/5 ${upg.color}`}>
-                          <upg.icon className="w-5 h-5" />
+                        <div className={`w-12 h-12 rounded-2xl flex items-center justify-center bg-black/40 border border-white/10 ${upg.color}`}>
+                          <upg.icon className="w-6 h-6" />
                         </div>
                         <div>
-                          <h4 className="font-bold text-white uppercase text-sm tracking-wide">{upg.name}</h4>
-                          <p className="text-xs text-[#9aaec2]">Nível {currentLevel}/15</p>
+                          <h4 className="font-bold text-white uppercase text-[11px] sm:text-xs tracking-wider">{upg.name}</h4>
+                          <p className="text-[10px] text-[#9aaec2] leading-tight mt-0.5">{upg.desc}</p>
                         </div>
+                      </div>
+                      <div className="text-right">
+                         <span className="text-[10px] text-white/50 font-bold block">NÍVEL</span>
+                         <span className="text-sm font-black text-[#00d2ff]">{currentLevel}/15</span>
                       </div>
                     </div>
                     <div className="flex items-center gap-1 mb-4 flex-wrap">
@@ -278,8 +316,21 @@ export default function ShopScreen() {
           )}
 
           {activeTab === "skins" && (
-            <motion.div key="skins" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} className="flex flex-col gap-4">
-              {SKINS_CONFIG.filter(s => !s.isMastery).map((skin) => renderSkinCard(skin, false))}
+            <motion.div key="skins" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} className="flex flex-col gap-8">
+              {(["Comum", "Incomum", "Rara", "Super Rara", "Lendária", "Ultra Lendária"] as const).map(rarity => {
+                const skins = SKINS_CONFIG.filter(s => !s.isMastery && s.rarity === rarity);
+                if (skins.length === 0) return null;
+                return (
+                  <div key={rarity} className="flex flex-col gap-4">
+                    <h3 className="text-[10px] font-black uppercase tracking-[0.4em] text-white/30 border-l-2 border-white/10 pl-4 py-1">
+                       {rarity}
+                    </h3>
+                    <div className="flex flex-col gap-4">
+                      {skins.map((skin) => renderSkinCard(skin, false))}
+                    </div>
+                  </div>
+                );
+              })}
             </motion.div>
           )}
 

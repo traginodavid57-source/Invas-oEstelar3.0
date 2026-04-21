@@ -37,12 +37,21 @@ export default function GameOverScreen() {
       if (!snap.empty) {
         const d = snap.docs[0];
         if (currentScore > d.data().pontos) {
-           await updateDoc(doc(db, "placar", d.id), { pontos: currentScore });
+           await updateDoc(doc(db, "placar", d.id), { 
+             pontos: currentScore,
+             avatar: profile.avatar // Update avatar with new record
+           });
+        } else {
+           // Even if score is lower, keep avatar updated?
+           await updateDoc(doc(db, "placar", d.id), { 
+             avatar: profile.avatar 
+           });
         }
       } else {
         await addDoc(collection(db, "placar"), {
           nome: profile.name,
           pontos: currentScore,
+          avatar: profile.avatar
         });
       }
       setSaved(true);

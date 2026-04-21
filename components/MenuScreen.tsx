@@ -3,16 +3,87 @@
 import { useGameStore } from "@/lib/store";
 import Button from "@/components/ui/Button";
 import { motion } from "motion/react";
-import { Play, Trophy, ShoppingCart, User, Settings } from "lucide-react";
+import { Play, Trophy, ShoppingCart, User, Settings, Shield, Zap, X, Users, Coins, Skull, Heart, Send, Copy, Check, UserPlus, Gift } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { useEffect, useState } from "react";
-import { collection, query, orderBy, limit, getDocs } from "firebase/firestore";
+import { collection, query, orderBy, limit, getDocs, onSnapshot, doc, getDoc, setDoc, addDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 
 export default function MenuScreen() {
-  const { setScreen } = useGameStore();
+  const { setScreen, profile, setGameMode, setPhase, setGameStatus, setMultiplayer, transferCoins } = useGameStore();
+  const [isModuleModalOpen, setIsModuleModalOpen] = useState(false);
+  const [isSocialModalOpen, setIsSocialModalOpen] = useState(false);
+  const [isModeChoiceOpen, setIsModeChoiceOpen] = useState<string | null>(null);
+  const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
+  const [onlineFriends, setOnlineFriends] = useState<any[]>([]);
   const [topPlayers, setTopPlayers] = useState<
-    { name: string; score: number }[]
+    { name: string; score: number; avatar?: string }[]
   >([]);
+
+  // Social Logic for Modal
+  const [friendUid, setFriendUid] = useState("");
+  const [isAddingFriend, setIsAddingFriend] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [showGiftModal, setShowGiftModal] = useState<{ id: string, name: string } | null>(null);
+  const [giftAmount, setGiftAmount] = useState(100);
+  const [giftMessage, setGiftMessage] = useState("");
+
+  const handleAddFriend = async () => {
+    if (!friendUid.trim() || friendUid === profile.id) return;
+    setIsAddingFriend(true);
+    try {
+      const targetRef = doc(db, "users", friendUid.trim());
+      const targetSnap = await getDoc(targetRef);
+      if (!targetSnap.exists()) {
+        alert("Piloto não encontrado!");
+      } else {
+        await setDoc(doc(db, "users", profile.id, "friends", friendUid.trim()), {
+          addedAt: Date.now()
+        });
+        setFriendUid("");
+        alert("Amigo adicionado com sucesso!");
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setIsAddingFriend(false);
+    }
+  };
+
+  const handleSendGift = async () => {
+    if (!showGiftModal) return;
+    try {
+      const finalMessage = giftMessage.trim() || "Presente enviado!";
+      await transferCoins(showGiftModal.id, giftAmount, finalMessage);
+      alert("Transferência realizada com sucesso!");
+      setShowGiftModal(null);
+      setGiftMessage(""); 
+    } catch (e: any) {
+      alert(e.message || "Erro na transferência");
+    }
+  };
+
+  const copyToClipboard = () => {
+    navigator.clipboard.writeText(profile.id);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  useEffect(() => {
+    if (!profile.id) return;
+    // Basic online friends check (for real we'd need a lastSeen field, but we'll list added friends)
+    const unsub = onSnapshot(collection(db, "users", profile.id, "friends"), async (snapshot) => {
+       const friendsData = await Promise.all(snapshot.docs.map(async (fDoc) => {
+         const friendSnap = await getDoc(doc(db, "users", fDoc.id));
+         if (friendSnap.exists()) {
+           return { id: fDoc.id, ...friendSnap.data() } as any;
+         }
+         return null;
+       }));
+       setOnlineFriends(friendsData.filter(Boolean));
+    });
+    return () => unsub();
+  }, [profile.id]);
 
   useEffect(() => {
     const fetchTop = async () => {
@@ -26,6 +97,7 @@ export default function MenuScreen() {
         const players = snap.docs.map((doc) => ({
           name: doc.data().nome || "Piloto X",
           score: doc.data().pontos || 0,
+          avatar: doc.data().avatar || "👽"
         }));
         setTopPlayers(players);
       } catch (err) {
@@ -35,8 +107,41 @@ export default function MenuScreen() {
     fetchTop();
   }, []);
 
+  const isEmoji = (str?: string) => {
+    return !str?.startsWith('data:image') && !str?.startsWith('http');
+  };
+
   return (
     <div className="w-full min-h-full flex flex-col items-center justify-center p-6 relative z-10 pt-24 pb-12">
+      {/* Top Profile Header */}
+      <motion.div
+        initial={{ y: -50, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        className="fixed top-6 left-6 z-50 flex items-center gap-4 pointer-events-auto cursor-pointer p-3 rounded-3xl glass-panel border border-[#00d2ff]/30 shadow-[0_0_20px_rgba(0,210,255,0.2)]"
+        onClick={() => setScreen("profile")}
+      >
+        <div className="w-12 h-12 rounded-full bg-gradient-to-br from-[#00d2ff] to-[#c084fc] flex items-center justify-center text-xl shadow-[0_0_15px_rgba(0,210,255,0.5)] border-2 border-white/20 relative overflow-hidden shrink-0">
+          {isEmoji(profile.avatar) ? (
+            <span className="relative z-10">{profile.avatar || '👽'}</span>
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={profile.avatar || '👽'} alt="Avatar" className="w-full h-full object-cover z-10" />
+          )}
+          <div className="absolute inset-0 bg-black/10" />
+        </div>
+        <div className="flex flex-col pr-2">
+          <span className="text-[10px] text-[#00d2ff] uppercase tracking-[0.2em] font-orbitron font-bold">
+            {profile.name}
+          </span>
+          <div className="flex items-center gap-2 mt-0.5">
+            <span className="text-white text-xs font-bold flex items-center gap-1 drop-shadow-[0_0_8px_rgba(255,215,0,0.8)]">
+              <Coins className="w-3 h-3 text-yellow-500" />
+              {profile.coins}
+            </span>
+          </div>
+        </div>
+      </motion.div>
+
       <motion.div
         initial={{ scale: 0.8, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
@@ -54,12 +159,412 @@ export default function MenuScreen() {
       <div className="w-full max-w-sm flex flex-col gap-4">
         <Button
           variant="primary"
-          onClick={() => setScreen("game")}
+          onClick={() => setIsModuleModalOpen(true)}
           className="py-5 text-xl mb-2"
         >
           <Play fill="currentColor" className="w-6 h-6" />
           Módulos de Combate
         </Button>
+
+        {/* Module Selection Modal */}
+        <AnimatePresence>
+          {isModuleModalOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-[200] bg-black/80 backdrop-blur-md flex items-center justify-center p-6 overflow-y-auto"
+            >
+              <motion.div
+                initial={{ scale: 0.9, y: 20 }}
+                animate={{ scale: 1, y: 0 }}
+                exit={{ scale: 0.9, y: 20 }}
+                className="w-full max-w-md glass p-8 rounded-[2.5rem] border-2 border-[#00d2ff]/30 shadow-[0_0_50px_rgba(0,210,255,0.2)] relative"
+              >
+                <button
+                  onClick={() => setIsModuleModalOpen(false)}
+                  className="absolute top-6 right-6 w-10 h-10 bg-white/10 rounded-full flex items-center justify-center text-white border border-white/10 hover:bg-white/20 transition-all"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+
+                <h2 className="text-2xl font-black text-center uppercase tracking-[0.3em] text-[#00d2ff] mb-8 drop-shadow-[0_0_10px_rgba(0,210,255,0.5)]">
+                  MÓDULOS DE COMBATE
+                </h2>
+
+                <div className="flex flex-col gap-5">
+                  <motion.div
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => {
+                        setIsModeChoiceOpen("classic");
+                        setIsModuleModalOpen(false);
+                    }}
+                    className="flex items-center gap-5 glass p-6 rounded-3xl border border-white/10 hover:border-[#00d2ff]/50 cursor-pointer transition-all bg-gradient-to-br from-white/5 to-transparent"
+                  >
+                    <div className="w-16 h-16 rounded-2xl bg-[#00d2ff]/20 flex items-center justify-center text-[#00d2ff] shrink-0 border border-[#00d2ff]/30">
+                      <Shield className="w-8 h-8" />
+                    </div>
+                    <div className="flex flex-col">
+                      <span className="text-white font-black uppercase tracking-wider text-lg">Modo Clássico</span>
+                      <span className="text-white/40 text-xs italic">Sobreviva à chuva infinita de meteoros</span>
+                    </div>
+                  </motion.div>
+
+                  <motion.div
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => {
+                        setIsModeChoiceOpen("boss");
+                        setIsModuleModalOpen(false);
+                    }}
+                    className="flex items-center gap-5 glass p-6 rounded-3xl border border-white/10 hover:border-red-500/50 cursor-pointer transition-all bg-gradient-to-br from-red-500/10 to-transparent"
+                  >
+                    <div className="w-16 h-16 rounded-2xl bg-red-500/20 flex items-center justify-center text-red-500 shrink-0 border border-red-500/30">
+                      <Zap className="w-8 h-8" />
+                    </div>
+                    <div className="flex flex-col">
+                      <span className="text-white font-black uppercase tracking-wider text-lg">Batalha contra o Chefe</span>
+                      <span className="text-white/40 text-xs italic">Enfrente o Titã Estelar após ondas de meteoros</span>
+                    </div>
+                  </motion.div>
+
+                  <motion.div
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => {
+                        setIsModeChoiceOpen("gold_rush");
+                        setIsModuleModalOpen(false);
+                    }}
+                    className="flex items-center gap-5 glass p-6 rounded-3xl border border-white/10 hover:border-yellow-500/50 cursor-pointer transition-all bg-gradient-to-br from-yellow-500/10 to-transparent"
+                  >
+                    <div className="w-16 h-16 rounded-2xl bg-yellow-500/20 flex items-center justify-center text-yellow-500 shrink-0 border border-yellow-500/30">
+                      <Coins className="w-8 h-8" />
+                    </div>
+                    <div className="flex flex-col">
+                      <span className="text-white font-black uppercase tracking-wider text-lg">Chuva de Ouro</span>
+                      <span className="text-white/40 text-xs italic">Colete o máximo de moedas em 45 segundos</span>
+                    </div>
+                  </motion.div>
+
+                  <motion.div
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => {
+                        setIsModeChoiceOpen("extreme");
+                        setIsModuleModalOpen(false);
+                    }}
+                    className="flex items-center gap-5 glass p-6 rounded-3xl border border-white/10 hover:border-red-600/50 cursor-pointer transition-all bg-gradient-to-br from-red-600/10 to-transparent"
+                  >
+                    <div className="w-16 h-16 rounded-2xl bg-red-600/20 flex items-center justify-center text-red-600 shrink-0 border border-red-600/30">
+                      <Skull className="w-8 h-8" />
+                    </div>
+                    <div className="flex flex-col">
+                      <span className="text-white font-black uppercase tracking-wider text-lg">Sobrevivência Extrema</span>
+                      <span className="text-white/40 text-xs italic">Sem tiros! Sobreviva à horda crescente</span>
+                    </div>
+                  </motion.div>
+                </div>
+
+                <div className="mt-8">
+                  <Button variant="secondary" onClick={() => setIsModuleModalOpen(false)} className="w-full">
+                    FECHAR
+                  </Button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Play Mode Choice Modal */}
+        <AnimatePresence>
+          {isModeChoiceOpen && (
+             <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-[400] bg-black/90 backdrop-blur-xl flex items-center justify-center p-6"
+            >
+               <motion.div
+                initial={{ scale: 0.9, y: 20 }}
+                animate={{ scale: 1, y: 0 }}
+                exit={{ scale: 0.9, y: 20 }}
+                className="w-full max-w-sm glass p-8 rounded-[2.5rem] border-2 border-[#c084fc]/30 shadow-[0_0_50px_rgba(192,132,252,0.2)] relative"
+              >
+                 <button onClick={() => setIsModeChoiceOpen(null)} className="absolute top-6 right-6 text-white/40 hover:text-white">
+                    <X className="w-6 h-6" />
+                 </button>
+                 <h2 className="text-xl font-black text-center uppercase tracking-[0.2em] text-white mb-8">Como deseja jogar?</h2>
+                 <div className="flex flex-col gap-4">
+                    <Button variant="primary" onClick={() => {
+                       const mode = isModeChoiceOpen!;
+                       setGameMode(mode as any);
+                       setPhase(1);
+                       setGameStatus("playing");
+                       setScreen("game");
+                       setIsModeChoiceOpen(null);
+                    }} className="py-6">
+                       JOGAR SOZINHO
+                    </Button>
+                    <Button variant="secondary" onClick={() => {
+                       setIsInviteModalOpen(true);
+                       // We don't close choice yet, we just open invite
+                    }} className="py-6 border-[#c084fc]/50 text-[#c084fc]">
+                       JOGAR COM AMIGO (CO-OP)
+                    </Button>
+                 </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Invite Friend Modal */}
+        <AnimatePresence>
+          {isInviteModalOpen && (
+             <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-[500] bg-black/95 backdrop-blur-3xl flex items-center justify-center p-6"
+            >
+               <motion.div
+                initial={{ scale: 0.9, y: 20 }}
+                animate={{ scale: 1, y: 0 }}
+                exit={{ scale: 0.9, y: 20 }}
+                className="w-full max-w-sm glass p-8 rounded-[2.5rem] border-2 border-[#00d2ff]/30"
+              >
+                 <button onClick={() => setIsInviteModalOpen(false)} className="absolute top-6 right-6 text-white/40 hover:text-white">
+                    <X className="w-6 h-6" />
+                 </button>
+                 <h2 className="text-xl font-black text-center uppercase tracking-widest text-[#00d2ff] mb-6">Convidar Aliança</h2>
+                 <div className="flex flex-col gap-3 max-h-[300px] overflow-y-auto mb-6">
+                    {onlineFriends.map(friend => (
+                       <div key={friend.id} className="flex justify-between items-center bg-white/5 p-4 rounded-2xl border border-white/10">
+                          <div className="flex items-center gap-3">
+                             <div className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-lg shrink-0">
+                                {isEmoji(friend.avatar) ? friend.avatar : '👽'}
+                             </div>
+                             <span className="text-white font-bold text-sm truncate max-w-[120px]">{friend.name}</span>
+                          </div>
+                          <button 
+                             onClick={async () => {
+                                // Logic: create session, save in DB as pending invite, or just start co-op
+                                const sessionId = `coop_${profile.id}_${Date.now()}`;
+                                const sessionRef = doc(db, "sessions", sessionId);
+                                await setDoc(sessionRef, {
+                                   id: sessionId,
+                                   p1: { id: profile.id, name: profile.name, avatar: profile.avatar, x: 0, y: 0, lives: 3, isDead: false },
+                                   p2: { id: friend.id, name: friend.name, avatar: friend.avatar, x: 0, y: 0, lives: 3, isDead: false },
+                                   mode: isModeChoiceOpen,
+                                   status: 'waiting',
+                                   createdAt: Date.now()
+                                });
+                                
+                                // Send invitation notification
+                                await addDoc(collection(db, "users", friend.id, "invites"), {
+                                   fromId: profile.id,
+                                   fromName: profile.name,
+                                   sessionId: sessionId,
+                                   mode: isModeChoiceOpen,
+                                   timestamp: Date.now()
+                                });
+
+                                setMultiplayer({
+                                   isCoop: true,
+                                   sessionId: sessionId,
+                                   partner: { 
+                                      id: friend.id, 
+                                      name: friend.name, 
+                                      avatar: friend.avatar,
+                                      x: 0, y: 0, lives: 3, isDead: false
+                                   }
+                                });
+
+                                setGameMode(isModeChoiceOpen as any);
+                                setPhase(1);
+                                setGameStatus("playing");
+                                setScreen("game");
+                                setIsInviteModalOpen(false);
+                                setIsModeChoiceOpen(null);
+                                alert(`Convite enviado para ${friend.name}! Aguardando entrada...`);
+                             }}
+                             className="p-3 bg-[#00d2ff]/20 text-[#00d2ff] rounded-xl hover:bg-[#00d2ff]/30 transition-all"
+                          >
+                             <Send className="w-4 h-4" />
+                          </button>
+                       </div>
+                    ))}
+                    {onlineFriends.length === 0 && (
+                       <p className="text-center text-white/30 text-xs italic py-10">Nenhum piloto online encontrado.</p>
+                    )}
+                 </div>
+                 <Button variant="secondary" onClick={() => setIsInviteModalOpen(false)} className="w-full">VOLTAR</Button>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Central Social Modal */}
+        <AnimatePresence>
+          {isSocialModalOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-[450] bg-black/80 backdrop-blur-md flex items-center justify-center p-6"
+            >
+              <div className="w-full max-w-sm">
+                  <motion.div 
+                    initial={{ scale: 0.9, y: 20 }}
+                    animate={{ scale: 1, y: 0 }}
+                    className="glass p-8 rounded-[2.5rem] border-2 border-[#00d2ff]/30 shadow-[0_0_50px_rgba(0,210,255,0.2)] relative"
+                  >
+                    <button onClick={() => setIsSocialModalOpen(false)} className="absolute top-6 right-6 text-white/40 hover:text-white">
+                      <X className="w-6 h-6" />
+                    </button>
+                    <h2 className="text-2xl font-black text-[#00d2ff] mb-6 uppercase tracking-widest text-center">Central Social</h2>
+                    
+                    {/* My UID Section */}
+                    <div className="mb-6 p-4 glass rounded-2xl border border-white/5 bg-white/5">
+                        <span className="text-[10px] text-white/40 font-bold uppercase block mb-3">Seu Código de Aliança</span>
+                        <div className="flex items-center justify-between">
+                            <code className="text-[#00d2ff] font-mono text-xs truncate max-w-[150px]">{profile.id}</code>
+                            <button 
+                                onClick={copyToClipboard} 
+                                className="flex items-center gap-1 text-[10px] font-bold text-white/40 hover:text-[#00ffaa] transition-all uppercase"
+                            >
+                                {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                                {copied ? "Copiado" : "Copiar"}
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Add Friend Section */}
+                    <div className="flex flex-col gap-3 mb-8">
+                       <span className="text-[10px] text-white/40 uppercase font-bold tracking-widest">Adicionar Amigo</span>
+                       <div className="flex gap-2">
+                          <input
+                            value={friendUid}
+                            onChange={(e) => setFriendUid(e.target.value)}
+                            placeholder="ID do Piloto..."
+                            className="flex-1 bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-white text-xs focus:outline-none focus:border-[#00d2ff]/50"
+                          />
+                          <Button
+                            variant="primary"
+                            className="aspect-square p-3 h-auto"
+                            onClick={handleAddFriend}
+                            disabled={isAddingFriend}
+                          >
+                            <UserPlus className="w-5 h-5" />
+                          </Button>
+                       </div>
+                    </div>
+
+                    {/* Friend List Selection for Invite */}
+                    <div className="flex flex-col gap-3 max-h-[250px] overflow-y-auto mb-4 custom-scrollbar">
+                       <span className="text-[10px] text-white/40 uppercase font-bold tracking-widest block mb-1">Lista de Aliança</span>
+                       {onlineFriends.map(friend => (
+                          <div key={friend.id} className="flex justify-between items-center bg-white/5 p-4 rounded-2xl border border-white/10">
+                             <div className="flex items-center gap-3">
+                                <div className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-sm shrink-0 overflow-hidden">
+                                   {isEmoji(friend.avatar) ? friend.avatar : (
+                                       // eslint-disable-next-line @next/next/no-img-element
+                                       <img src={friend.avatar} alt={friend.name} className="w-full h-full object-cover" />
+                                   )}
+                                </div>
+                                <span className="text-white font-bold text-sm truncate max-w-[100px]">{friend.name}</span>
+                             </div>
+                             <div className="flex gap-2">
+                                <button 
+                                    onClick={() => setShowGiftModal({ id: friend.id, name: friend.name })}
+                                    className="p-2 glass rounded-lg text-yellow-500 hover:bg-yellow-500/10 transition-colors"
+                                >
+                                    <Gift className="w-4 h-4" />
+                                </button>
+                                <button 
+                                    onClick={() => {
+                                        setIsModeChoiceOpen("boss"); // Default to boss if not chosen yet? 
+                                        // Or better, just open invite logic
+                                        setIsInviteModalOpen(true);
+                                        setIsSocialModalOpen(false);
+                                    }}
+                                    className="p-2 bg-[#00ffaa]/10 text-[#00ffaa] rounded-lg hover:bg-[#00ffaa]/20 transition-colors"
+                                >
+                                    <Send className="w-4 h-4" />
+                                </button>
+                             </div>
+                          </div>
+                       ))}
+                       {onlineFriends.length === 0 && (
+                          <p className="text-center text-white/10 text-xs italic py-6">Nenhum piloto na lista.</p>
+                       )}
+                    </div>
+                 </motion.div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Gift Modal (Social context) */}
+        <AnimatePresence>
+            {showGiftModal && (
+            <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 z-[600] bg-black/80 backdrop-blur-md flex items-center justify-center p-6"
+            >
+                <motion.div
+                initial={{ scale: 0.9, y: 20 }}
+                animate={{ scale: 1, y: 0 }}
+                className="w-full max-w-sm glass p-8 rounded-[2.5rem] border-2 border-yellow-500/30 shadow-[0_0_50px_rgba(255,215,0,0.2)]"
+                >
+                <h3 className="text-xl font-black text-center uppercase tracking-widest text-yellow-500 mb-6">Enviar Recursos</h3>
+                <p className="text-center text-white/60 text-xs mb-8">Transferindo para <span className="text-white font-bold">{showGiftModal.name}</span></p>
+
+                <div className="flex flex-col gap-6">
+                    <div className="flex flex-col gap-2">
+                        <span className="text-[10px] text-white/40 uppercase font-bold tracking-widest">Quantidade</span>
+                        <input
+                        type="number"
+                        value={giftAmount}
+                        onChange={(e) => setGiftAmount(parseInt(e.target.value) || 0)}
+                        className="bg-black/60 border border-white/10 rounded-xl px-4 py-3 text-white text-center font-black text-2xl focus:outline-none focus:border-yellow-500/50"
+                        />
+                        <div className="flex justify-between text-[8px] text-white/30 uppercase mt-1">
+                        <span>Saldo: {profile.coins} Moedas</span>
+                        <span className={giftAmount > profile.coins ? "text-red-500" : ""}>Restante: {profile.coins - giftAmount}</span>
+                        </div>
+                    </div>
+
+                    <div className="flex flex-col gap-2">
+                        <span className="text-[10px] text-white/40 uppercase font-bold tracking-widest">Motivo ou Mensagem</span>
+                        <textarea
+                        value={giftMessage}
+                        onChange={(e) => setGiftMessage(e.target.value)}
+                        placeholder="Escreva o motivo aqui..."
+                        maxLength={100}
+                        rows={3}
+                        className="bg-black/60 border border-white/10 rounded-xl px-4 py-3 text-white text-xs resize-none focus:outline-none focus:border-yellow-500/50"
+                        />
+                    </div>
+
+                    <div className="flex gap-4 mt-4">
+                        <Button variant="secondary" className="flex-1" onClick={() => setShowGiftModal(null)}>CANCELAR</Button>
+                        <Button 
+                            variant="primary" 
+                            className="flex-1 bg-yellow-500 text-black hover:bg-yellow-400"
+                            onClick={handleSendGift}
+                            disabled={giftAmount <= 0 || giftAmount > profile.coins}
+                        >
+                        ENVIAR
+                        </Button>
+                    </div>
+                </div>
+                </motion.div>
+            </motion.div>
+            )}
+        </AnimatePresence>
 
         <div className="grid grid-cols-2 gap-4">
           <Button variant="secondary" onClick={() => setScreen("shop")}>
@@ -77,13 +582,9 @@ export default function MenuScreen() {
             <Trophy className="w-5 h-5 text-[#ffd966]" />
             Ranking
           </Button>
-          {/* Settings button could open a modal or just be handled via HUD, prompt asked for it in menu too */}
-          <Button
-            variant="secondary"
-            onClick={() => useGameStore.getState().setIsSettingsOpen(true)}
-          >
-            <Settings className="w-5 h-5 text-[#a0e9ff]" />
-            Ajustes
+          <Button variant="secondary" onClick={() => setIsSocialModalOpen(true)}>
+            <Users className="w-5 h-5 text-[#c084fc]" />
+            Social
           </Button>
         </div>
       </div>
@@ -106,11 +607,14 @@ export default function MenuScreen() {
                 className="flex justify-between items-center py-2 border-b border-white/5 last:border-0 font-mono text-sm"
               >
                 <span className="text-white flex items-center gap-2">
-                  <span
-                    className={`w-5 text-center ${i === 0 ? "text-yellow-400" : i === 1 ? "text-gray-300" : i === 2 ? "text-[#cd7f32]" : "text-[#5f9ccf]"}`}
-                  >
-                    #{i + 1}
-                  </span>
+                  <div className="w-6 h-6 rounded-md bg-white/5 flex items-center justify-center text-[10px] border border-white/10 relative overflow-hidden shrink-0">
+                    {isEmoji(p.avatar) ? (
+                      <span className="relative z-10">{p.avatar || '👽'}</span>
+                    ) : (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={p.avatar || ''} alt={p.name} className="w-full h-full object-cover z-10" />
+                    )}
+                  </div>
                   {p.name}
                 </span>
                 <span className="text-[#00ffaa] font-bold">{p.score}</span>

@@ -1,13 +1,88 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useGameStore } from "@/lib/store";
 import { SKINS_CONFIG } from "@/lib/skins";
+import { db } from "@/lib/firebase";
+import { doc, onSnapshot, updateDoc, getDoc } from "firebase/firestore";
+import { AnimatePresence, motion } from "motion/react";
+import { Zap, Shield, Coins, Skull, X } from "lucide-react";
+import Button from "./ui/Button";
 
 export default function GameCanvas({ active }: { active: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const { profile, setCurrentStats, setScreen, gainCoins, isPaused } =
-    useGameStore();
+  const { 
+    profile, setCurrentStats, setScreen, gainCoins, isPaused, gameMode, setBossStats, 
+    phase, setPhase, gameStatus, setGameStatus, activeCards, addCard, multiplayer, setMultiplayer, updatePartnerPos 
+  } = useGameStore();
+
+  const [showVictoryModal, setShowVictoryModal] = useState(false);
+  const [rewardCards, setRewardCards] = useState<any[]>([]);
+  const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
+
+    // Multiplayer Sync
+    useEffect(() => {
+      if (!multiplayer.sessionId || !profile.id) return;
+
+      const sessionRef = doc(db, "sessions", multiplayer.sessionId);
+      const unsub = onSnapshot(sessionRef, (snap) => {
+         if (snap.exists()) {
+            const data = snap.data();
+            const meK = data.p1?.id === profile.id ? "p1" : "p2";
+            const pK = meK === "p1" ? "p2" : "p1";
+            
+            const meData = data[meK];
+            const pData = data[pK];
+
+            const s = gameState.current;
+            if (s && meData && s.vidas <= 0 && !meData.isDead) {
+               s.vidas = 1;
+            }
+
+            if (pData) {
+               updatePartnerPos(pData.x, pData.y);
+               setMultiplayer({
+                 partner: {
+                    id: pData.id || "aliado",
+                    name: pData.name || "Aliado",
+                    avatar: pData.avatar || "👨‍🚀",
+                    x: pData.x || 0,
+                    y: pData.y || 0,
+                    lives: pData.lives || 1,
+                    isDead: pData.isDead || false
+                 }
+               });
+            }
+         }
+      });
+      return () => unsub();
+    }, [multiplayer.sessionId, profile.id]);
+
+  // Update local pos to remote
+  useEffect(() => {
+    if (!multiplayer.sessionId || !profile.id || !active) return;
+    const interval = setInterval(async () => {
+       const s = gameState.current;
+       if (!s || !s.rodando) return;
+       const sessionRef = doc(db, "sessions", multiplayer.sessionId!);
+       try {
+         const snap = await getDoc(sessionRef);
+         if (snap.exists()) {
+            const data = snap.data();
+            const pKey = data.p1?.id === profile.id ? "p1" : "p2";
+            await updateDoc(sessionRef, {
+               [`${pKey}.x`]: s.jogador.x,
+               [`${pKey}.y`]: s.jogador.y,
+               [`${pKey}.lives`]: s.vidas,
+               [`${pKey}.isDead`]: s.vidas <= 0
+            });
+         }
+       } catch (e) {
+         console.error("Multiplayer Sync Error", e);
+       }
+    }, 100);
+    return () => clearInterval(interval);
+  }, [multiplayer.sessionId, profile.id, active]);
 
   // To keep track of states inside the hook without triggering re-renders
   const gameState = useRef<any>({});
@@ -21,13 +96,13 @@ export default function GameCanvas({ active }: { active: boolean }) {
     let animationFrameId: number;
     let audioCtx: AudioContext | null = null;
 
-    // Apply upgrades
+    // Apply upgrades v3.0
     const upg = profile.upgrades;
-    const maxLives = 2 + (upg.extraLifeLevel || 1);
-    const shieldFramesBase = 600 + ((upg.shieldTimeLevel || 1) - 1) * 120;
-    const coinMult = upg.coinMultiplierLevel || 1;
-    const damageLvl = upg.damageLevel || 1;
-    const fireRateBase = Math.max(6, 18 - (upg.speedLevel || 1) * 2); // Speed upgrade acts as Fire Rate / Agility
+    const maxLives = 2 + (upg.vidasExtras || 1);
+    const shieldFramesBase = 600 + ((upg.duracaoEscudo || 1) - 1) * 140;
+    const coinMult = upg.multiplicador || 1;
+    const shotSpeed = 11 + ((upg.velocidadeTiro || 1) - 1) * 1.2;
+    const fireRateBase = Math.max(4, 18 - (upg.cadenciaTiro || 1) * 1.1); 
 
     const s = {
       pontuacao: 0,
@@ -53,11 +128,30 @@ export default function GameCanvas({ active }: { active: boolean }) {
         largura: 64,
         altura: 74,
       },
-      proximoMarco: 1500,
+      proximoMarco: 2000,
       lastPointTime: 0,
       pontosAcumuladosTempo: 0,
+      gameMode: gameMode,
+      boss: null as any,
+      bossTimer: gameMode === "gold_rush" ? 45 * 60 : 30 * 60,
+      bossSpawned: false,
+      bossTiros: [] as any[],
+      canShoot: gameMode !== "extreme",
+      extremeTimer: 0,
+      resurrectionItem: null as any,
     };
     gameState.current = s;
+
+    // Apply active cards (buffs)
+    const cardAttackBoost = activeCards.filter(c => c === 'ataque').length;
+    const cardLuckBoost = activeCards.filter(c => c === 'sorte').length;
+    // Cadencia: 15% reduction per attack card
+    const finalFireRate = fireRateBase * Math.pow(0.85, cardAttackBoost);
+    s.intervaloTiro = Math.round(finalFireRate);
+    if (activeCards.includes('defesa')) {
+       // user gets 1 shield at start
+       // handled in resetGameState
+    }
 
     // AUDIO
     const initAudio = () => {
@@ -135,9 +229,9 @@ export default function GameCanvas({ active }: { active: boolean }) {
       }
     }
 
-    const criarExplosao = (x: number, y: number, cor: string) => {
+    const criarExplosao = (x: number, y: number, cor: string, quant = 18) => {
       somBeep(120, 0.2, 0.3); // expl
-      for (let i = 0; i < 18; i++) s.particulas.push(new Particula(x, y, cor));
+      for (let i = 0; i < quant; i++) s.particulas.push(new Particula(x, y, cor));
     };
 
     const desenharNave = (x: number, y: number, w: number, h: number) => {
@@ -404,15 +498,28 @@ export default function GameCanvas({ active }: { active: boolean }) {
     const atirar = () => {
       somBeep(800, 0.05, 0.2);
       s.tiros.push({
-        x: s.jogador.x + s.jogador.largura / 2 - 3,
+        x: s.jogador.x + s.jogador.largura * 0.5 - 3,
         y: s.jogador.y,
-        largura: 6 + (damageLvl > 2 ? 4 : 0),
-        altura: 18,
-        velocidade: 12,
+        largura: 8,
+        altura: 22,
+        velocidade: shotSpeed,
         cor: s.escudoAtivo ? "#00d2ff" : "#ffd700",
-        dano: damageLvl,
+        dano: 1,
       });
     };
+
+    const criarTiroBoss = (x: number, y: number) => {
+      somBeep(400, 0.1, 0.2);
+      s.bossTiros.push({
+        x,
+        y,
+        largura: 15,
+        altura: 15,
+        velocidade: 6,
+        cor: "#ff0000"
+      });
+    };
+
     const detectarColisao = (a: any, b: any) => {
       // Forgiving hitbox for the player ship
       let pA = a === s.jogador ? 8 : 0;
@@ -434,37 +541,57 @@ export default function GameCanvas({ active }: { active: boolean }) {
     const adicionarPontos = (qtd: number) => {
       s.pontuacao += qtd;
       setCurrentStats({ score: s.pontuacao, level: s.nivel });
-      let novoNivel = Math.floor(s.pontuacao / 250) + 1;
+      // Gatilho: Aumente a velocidade dos meteoros apenas a cada 200 pontos
+      let novoNivel = Math.floor(s.pontuacao / 200) + 1;
       if (novoNivel > s.nivel) {
         s.nivel = novoNivel;
-        s.velocidadeInimigoBase += 0.25;
-        s.chanceSpawnInimigo += 0.005;
+        s.velocidadeInimigoBase = 2.5 + (s.nivel - 1) * 0.35;
+        s.chanceSpawnInimigo = 0.02 + (s.nivel - 1) * 0.005;
         somBeep(1200, 0.4, 0.3); // Level up sound
         criarExplosao(canvas.width / 2, canvas.height / 2, "#44ffaa");
       }
-      /* Proximo marco logic omitted for simplicity unless requested */
     };
 
-    const finalizarPartida = () => {
+    const finalizarPartida = (vitoria = false) => {
       if (!s.rodando) return;
-      s.rodando = false;
-      somBeep(150, 1.0, 0.4); // Game over long deep sound
+      
+      if (vitoria) {
+         setGameStatus("victory");
+         s.rodando = false;
+         // Prepare cards
+         const options = [
+           { id: 'ataque', nome: 'Carta de Ataque', desc: 'Aumenta a cadência de tiro em 15%' },
+           { id: 'defesa', nome: 'Carta de Defesa', desc: 'Inicia com 1 escudo garantido' },
+           { id: 'sorte', nome: 'Carta de Sorte', desc: 'Dobra as moedas coletadas na fase' }
+         ];
+         setRewardCards(options.sort(() => 0.5 - Math.random()));
+         setShowVictoryModal(true);
+         somBeep(1000, 1.0, 0.5);
+      } else {
+         s.rodando = false;
+         setGameStatus("gameover");
+         somBeep(150, 1.0, 0.4); // Game over
+      }
+      
+      let finalCoins = s.moedasColetadas;
+      if (activeCards.includes('sorte')) finalCoins *= 2;
       
       setCurrentStats({
         score: s.pontuacao,
-        coins: s.moedasColetadas,
+        coins: finalCoins,
         level: s.nivel,
       });
 
       // Additional tracking update
       useGameStore.getState().updateProfile({
-        coins: profile.coins + s.moedasColetadas,
+        coins: profile.coins + finalCoins,
         enemiesDestroyed:
           profile.enemiesDestroyed +
           (s.pontuacao > 0 ? Math.floor(s.pontuacao / 10) : 0),
       });
 
-      setScreen("gameover");
+      setBossStats(0, 0); // Clear boss stats on end
+      if (!vitoria) setScreen("gameover");
     };
 
     const resetGameState = () => {
@@ -478,15 +605,23 @@ export default function GameCanvas({ active }: { active: boolean }) {
       s.powerups = [];
       s.particulas = [];
       s.contadorFrames = 0;
-      s.escudoAtivo = false;
-      s.framesEscudo = 0;
+      s.escudoAtivo = activeCards.includes('defesa');
+      s.framesEscudo = s.escudoAtivo ? s.MAX_FRAMES_ESCUDO : 0;
+      s.extremeTimer = 0;
+      s.resurrectionItem = null;
       s.lastPointTime = 0;
       s.pontosAcumuladosTempo = 0;
       setCurrentStats({ score: 0, coins: 0, level: 1 });
-      s.velocidadeInimigoBase = 2.5;
-      s.intervaloTiro = fireRateBase;
-      s.chanceSpawnInimigo = 0.02;
+      setGameStatus("playing");
+      s.velocidadeInimigoBase = 2.5 + (phase - 1) * 0.5;
+      s.intervaloTiro = Math.round(fireRateBase * Math.pow(0.85, activeCards.filter(c => c === 'ataque').length));
+      s.chanceSpawnInimigo = 0.02 + (phase - 1) * 0.01;
       s.jogador.x = canvas.width / 2 - 32;
+      s.boss = null;
+      s.bossTimer = gameMode === "gold_rush" ? 45 * 60 : 30 * 60;
+      s.bossSpawned = false;
+      s.bossTiros = [];
+      setBossStats(0, 0);
 
       s.estrelasFundo = [];
       for (let i = 0; i < 100; i++)
@@ -582,12 +717,14 @@ export default function GameCanvas({ active }: { active: boolean }) {
         ctx.restore();
       }
 
+      if (s.vidas <= 0) ctx.globalAlpha = 0.3;
       desenharNave(
         s.jogador.x,
         s.jogador.y,
         s.jogador.largura,
         s.jogador.altura,
       );
+      ctx.globalAlpha = 1.0;
 
       for (let i = s.tiros.length - 1; i >= 0; i--) {
         let t = s.tiros[i];
@@ -701,6 +838,155 @@ export default function GameCanvas({ active }: { active: boolean }) {
       }
 
       s.contadorFrames++;
+
+      // Extreme Mode Dificulty increase
+      if (s.gameMode === "extreme" && s.contadorFrames % 300 === 0) { // every 5s
+         s.chanceSpawnInimigo += 0.01;
+         s.velocidadeInimigoBase += 0.2;
+      }
+
+      // Boss Logic
+      if (s.gameMode === "boss") {
+        if (!s.bossSpawned) {
+          s.bossTimer--;
+          if (s.bossTimer <= 0) {
+            s.bossSpawned = true;
+            const bossLife = 5000 + (phase - 1) * 2000;
+            s.boss = {
+              x: canvas.width / 2 - 100,
+              y: -200,
+              largura: 200,
+              altura: 200,
+              hp: bossLife,
+              maxHp: bossLife,
+              direcao: 1,
+              velocidade: 2 + (phase - 1) * 0.5,
+              lastShot: 0
+            };
+            setBossStats(s.boss.hp, s.boss.maxHp);
+          }
+        } else if (s.boss) {
+          // Boss Movement
+          if (s.boss.y < 100) s.boss.y += 2;
+          s.boss.x += s.boss.velocidade * s.boss.direcao;
+          if (s.boss.x <= 0 || s.boss.x + s.boss.largura >= canvas.width) {
+            s.boss.direcao *= -1;
+          }
+
+          // Boss Shooting
+          if (s.contadorFrames % 120 === 0) { // Approx every 2s
+            criarTiroBoss(s.boss.x + s.boss.largura * 0.5, s.boss.y + s.boss.altura * 0.8);
+          }
+
+          // Draw Boss
+          ctx.save();
+          ctx.shadowBlur = 40;
+          ctx.shadowColor = "#ff0000";
+          ctx.beginPath();
+          ctx.fillStyle = "#990000";
+          ctx.arc(s.boss.x + s.boss.largura * 0.5, s.boss.y + s.boss.altura * 0.5, s.boss.largura * 0.5, 0, Math.PI * 2);
+          ctx.fill();
+          // Textures
+          ctx.fillStyle = "#330000";
+          ctx.beginPath();
+          ctx.arc(s.boss.x + s.boss.largura * 0.4, s.boss.y + s.boss.altura * 0.4, 30, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(s.boss.x + s.boss.largura * 0.7, s.boss.y + s.boss.altura * 0.6, 20, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          // Sync Boss Stats
+          setBossStats(s.boss.hp, s.boss.maxHp);
+        }
+      }
+
+      // Gold Rush Timer
+      if (s.gameMode === "gold_rush") {
+         s.bossTimer--;
+         if (s.bossTimer <= 0) {
+            finalizarPartida(true);
+            return;
+         }
+      }
+
+      // Multiplayer Partner Rendering
+      if (multiplayer.isCoop && multiplayer.partner) {
+         ctx.save();
+         if (multiplayer.partner.isDead) ctx.globalAlpha = 0.3;
+         desenharNave(multiplayer.partner.x, multiplayer.partner.y, 64, 74);
+         ctx.restore();
+
+         // Resurrection Item logic
+         if (multiplayer.partner.isDead && !s.resurrectionItem && s.contadorFrames % 200 === 0) {
+            s.resurrectionItem = {
+               x: Math.random() * (canvas.width - 40),
+               y: -50,
+               largura: 40,
+               altura: 40,
+            };
+         }
+      }
+
+      if (s.resurrectionItem) {
+         s.resurrectionItem.y += 2;
+         ctx.font = "30px sans-serif";
+         ctx.fillText("❤️", s.resurrectionItem.x, s.resurrectionItem.y);
+         if (detectarColisao(s.jogador, s.resurrectionItem)) {
+            // Revive partner logic: tell session
+            if (multiplayer.sessionId) {
+               getDoc(doc(db, "sessions", multiplayer.sessionId)).then(snap => {
+                  if (snap.exists()) {
+                     const data = snap.data();
+                     const pK = data.p1?.id === profile.id ? "p2" : "p1";
+                     updateDoc(doc(db, "sessions", multiplayer.sessionId!), {
+                        [`${pK}.isDead`]: false,
+                        [`${pK}.lives`]: 1
+                     });
+                  }
+               });
+            }
+            s.resurrectionItem = null;
+         }
+      }
+
+      // Boss Tiros
+      for (let i = s.bossTiros.length - 1; i >= 0; i--) {
+        let t = s.bossTiros[i];
+        t.y += t.velocidade;
+        ctx.fillStyle = t.cor;
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = t.cor;
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, t.largura / 2, 0, Math.PI * 2);
+        ctx.fill();
+        if (detectarColisao(s.jogador, t)) {
+          s.bossTiros.splice(i, 1);
+          if (!s.escudoAtivo) {
+            s.vidas--;
+            somBeep(200, 0.15, 0.25);
+            if (s.vidas <= 0) finalizarPartida();
+          }
+          continue;
+        }
+        if (t.y > canvas.height) s.bossTiros.splice(i, 1);
+      }
+
+      // Collisions Tiros vs Boss
+      if (s.boss) {
+        for (let i = s.tiros.length - 1; i >= 0; i--) {
+           if (detectarColisao(s.boss, s.tiros[i])) {
+              s.boss.hp -= s.tiros[i].dano * 15; // Buffing damage to boss for better rhythm
+              s.tiros.splice(i, 1);
+              if (s.boss.hp <= 0) {
+                 criarExplosao(s.boss.x + s.boss.largura * 0.5, s.boss.y + s.boss.altura * 0.5, "#ff0000", 50);
+                 finalizarPartida(true);
+                 return;
+              }
+           }
+        }
+      }
+
       // Sync stats to store
       setCurrentStats({
         score: s.pontuacao,
@@ -713,10 +999,18 @@ export default function GameCanvas({ active }: { active: boolean }) {
       });
 
       // Score based on real-time is handled in the loop directly, not strictly frames.
-      if (s.contadorFrames % s.intervaloTiro === 0) atirar();
-      if (Math.random() < s.chanceSpawnInimigo + s.nivel * 0.003)
-        criarMeteoro();
-      if (Math.random() < 0.004) criarPowerup();
+      if (s.contadorFrames % s.intervaloTiro === 0 && s.canShoot) atirar();
+      
+      // Stop meteor spawns if boss is active or Gold Rush
+      if (!s.bossSpawned && s.gameMode !== "gold_rush") {
+          if (Math.random() < s.chanceSpawnInimigo + s.nivel * 0.003)
+            criarMeteoro();
+      }
+      
+      if (Math.random() < 0.004 || s.gameMode === "gold_rush") {
+         if (s.gameMode === "gold_rush" && Math.random() < 0.05) criarPowerup();
+         else if (s.gameMode !== "gold_rush") criarPowerup();
+      }
     };
 
     // API ADMIN GLOBAL
@@ -798,13 +1092,97 @@ export default function GameCanvas({ active }: { active: boolean }) {
       canvas.removeEventListener("mouseleave", handleMouseUp);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active]); // Rebind only on active toggle, NOT on isPaused to prevent reset state bug
+  }, [profile.id, gameMode, phase, activeCards, multiplayer.sessionId, active]);
 
   return (
-    <canvas
-      ref={canvasRef}
-      className="w-full h-full block cursor-none"
-      style={{ touchAction: "none" }}
-    />
+    <div className="relative w-full h-full pointer-events-auto overflow-hidden">
+      <canvas
+        ref={canvasRef}
+        className={`w-full h-full block ${
+          active ? "cursor-none touch-none" : "opacity-30 pointer-events-none"
+        }`}
+      />
+
+      {/* Victory Phase Modal */}
+      <AnimatePresence>
+        {showVictoryModal && (
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="absolute inset-0 bg-black/90 backdrop-blur-3xl z-[500] flex flex-col items-center justify-center p-6"
+          >
+            <motion.div 
+              initial={{ scale: 0.9, y: 50 }}
+              animate={{ scale: 1, y: 0 }}
+              className="w-full max-w-xl text-center bg-black/40 p-8 rounded-[3rem] border border-white/10 backdrop-blur-md"
+            >
+               <h2 className="text-4xl font-black text-white uppercase tracking-[0.3em] mb-1 drop-shadow-[0_0_20px_rgba(0,210,255,0.6)] font-orbitron">VITÓRIA!</h2>
+               <p className="text-[#00d2ff] tracking-widest text-sm mb-8 font-black uppercase">FASE {phase} CONCLUÍDA</p>
+               
+               <h3 className="text-white/40 text-[10px] uppercase tracking-[0.4em] font-bold mb-6">ESCOLHA SEU BÔNUS</h3>
+               
+               <div className="grid grid-cols-3 gap-4 mb-10">
+                  {rewardCards.map((card) => (
+                    <motion.button
+                      key={card.id}
+                      whileHover={{ scale: 1.05 }}
+                      whileTap={{ scale: 0.95 }}
+                      onClick={() => setSelectedCardId(card.id)}
+                      className={`glass p-4 rounded-2xl border-2 transition-all flex flex-col items-center gap-3 ${
+                        selectedCardId === card.id 
+                        ? "border-[#00ffaa] bg-[#00ffaa]/10 shadow-[0_0_20px_rgba(0,255,170,0.3)]" 
+                        : "border-white/10 hover:border-[#00d2ff]/50 bg-white/5"
+                      }`}
+                    >
+                       <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${selectedCardId === card.id ? "text-[#00ffaa]" : "text-[#00d2ff]"}`}>
+                          {card.id === 'ataque' && <Zap className="w-6 h-6" />}
+                          {card.id === 'defesa' && <Shield className="w-6 h-6" />}
+                          {card.id === 'sorte' && <Coins className="w-6 h-6" />}
+                       </div>
+                       <div className="flex flex-col">
+                          <span className="text-white font-black uppercase text-[10px] mb-1">{card.nome}</span>
+                          <span className="text-white/40 text-[8px] italic leading-tight">{card.desc}</span>
+                       </div>
+                    </motion.button>
+                  ))}
+               </div>
+
+               <div className="flex flex-col items-center gap-4 border-t border-white/10 pt-8">
+                  <h4 className="text-white text-sm font-bold uppercase tracking-widest">Deseja continuar para a próxima fase?</h4>
+                  <div className="flex gap-4 w-full max-w-xs">
+                     <Button 
+                        variant="primary" 
+                        className="flex-1 py-4"
+                        disabled={!selectedCardId}
+                        onClick={() => {
+                           if (selectedCardId) {
+                             addCard(selectedCardId);
+                             setPhase(phase + 1);
+                             setSelectedCardId(null);
+                             setShowVictoryModal(false);
+                           }
+                        }}
+                     >
+                        SIM
+                     </Button>
+                     <Button 
+                        variant="danger" 
+                        className="flex-1 py-4"
+                        onClick={() => {
+                           setScreen("menu");
+                           setShowVictoryModal(false);
+                           setSelectedCardId(null);
+                        }}
+                     >
+                        NÃO
+                     </Button>
+                  </div>
+               </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   );
 }

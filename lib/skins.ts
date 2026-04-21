@@ -19,51 +19,13 @@ export interface SkinConfig {
 }
 
 export const SKINS_CONFIG: SkinConfig[] = [
-  // COIN SKINS
+  // --- COMUM ---
   { 
     id: "basic", name: "Estelar Clássica", rarity: "Comum", 
     effects: [], 
     colors: { main: "#00d2ff", sub: "#0088cc", engine: "#ff6600" },
     desc: "Nave padrão de recrutas. Estável e confiável." 
   },
-  { 
-    id: "alt", name: "Fantasma Roxo", rarity: "Incomum", 
-    effects: ["glow"], 
-    colors: { main: "#a855f7", sub: "#6b21a8", engine: "#ff00aa" },
-    desc: "Possui revestimento especial stealth com Glow animado."
-  },
-  { 
-    id: "neon", name: "Neon Tóxico", rarity: "Incomum", 
-    effects: ["glow", "trail", "neonPulse"], 
-    colors: { main: "#00ffaa", sub: "#00aa77", neon: "#00ffaa", engine: "#00ffaa" },
-    desc: "Chassi modificado que emite pulsos de energia e rastro Tóxico."
-  },
-  { 
-    id: "rare", name: "Ouro Solar", rarity: "Rara", 
-    effects: ["glow", "particles", "trail"], 
-    colors: { main: "#facc15", sub: "#ca8a04", neon: "#ffaa00", engine: "#ffaa00" },
-    desc: "Ligas de ouro marciano. Emite partículas estelares vibrantes."
-  },
-  { 
-    id: "super_rare", name: "Azul Titânio", rarity: "Super Rara", 
-    effects: ["glow", "particles", "trail", "animation"], 
-    colors: { main: "#3b82f6", sub: "#1d4ed8", neon: "#60a5fa", engine: "#3b82f6" },
-    desc: "Exaustores de antimatéria gerando propulsão ultra focada."
-  },
-  { 
-    id: "legendary", name: "Rubi Carmesim", rarity: "Lendária", 
-    effects: ["glow", "particles", "trail", "animation", "energyCore"], 
-    colors: { main: "#ef4444", sub: "#b91c1c", neon: "#ff0000", engine: "#ffcc00" },
-    desc: "Núcleos de energia Carmesim reativos. A elite da frota."
-  },
-  { 
-    id: "ultra", name: "Vórtice Negro", rarity: "Ultra Lendária", 
-    effects: ["glow", "particles", "trail", "animation", "energyCore", "neonPulse"], 
-    colors: { main: "#111111", sub: "#000000", neon: "#c084fc", engine: "#c084fc" },
-    desc: "Tecnologia alienígena proibida. Distorce o espaço ao redor."
-  },
-
-  // NEW SHOP SKINS v3.0
   { 
     id: "common_1", name: "Exploradora Cinza", rarity: "Comum", 
     effects: [], 
@@ -75,6 +37,14 @@ export const SKINS_CONFIG: SkinConfig[] = [
     effects: [], 
     colors: { main: "#84cc16", sub: "#4d7c0f", engine: "#bef264" },
     desc: "Propulsão de energia limpa vinda de biomas distantes." 
+  },
+
+  // --- INCOMUM ---
+  { 
+    id: "alt", name: "Fantasma Roxo", rarity: "Incomum", 
+    effects: ["glow"], 
+    colors: { main: "#a855f7", sub: "#6b21a8", engine: "#ff00aa" },
+    desc: "Possui revestimento especial stealth com Glow animado."
   },
   { 
     id: "uncommon_1", name: "Nebulosa Esmeralda", rarity: "Incomum", 
@@ -89,16 +59,38 @@ export const SKINS_CONFIG: SkinConfig[] = [
     desc: "Visual retrô-futurista com LEDs de alta intensidade."
   },
   { 
+    id: "neon", name: "Neon Tóxico", rarity: "Incomum", 
+    effects: ["glow", "trail", "neonPulse"], 
+    colors: { main: "#00ffaa", sub: "#00aa77", neon: "#00ffaa", engine: "#00ffaa" },
+    desc: "Chassi modificado que emite pulsos de energia e rastro Tóxico."
+  },
+
+  // --- RARA ---
+  { 
+    id: "rare_2", name: "Tempestade Azul", rarity: "Rara", 
+    effects: ["glow", "trail"], 
+    colors: { main: "#2563eb", sub: "#1e3a8a", neon: "#93c5fd", engine: "#2563eb" },
+    desc: "Gera seu próprio micro-clima de raios e descargas."
+  },
+  { 
     id: "rare_1", name: "Cometa Ametista", rarity: "Rara", 
     effects: ["glow", "particles"], 
     colors: { main: "#a855f7", sub: "#4c1d95", neon: "#e9d5ff", engine: "#a855f7" },
     desc: "Forjada no núcleo de um cometa de cristal violeta."
   },
   { 
-    id: "rare_2", name: "Tempestade Azul", rarity: "Rara", 
-    effects: ["glow", "trail"], 
-    colors: { main: "#2563eb", sub: "#1e3a8a", neon: "#93c5fd", engine: "#2563eb" },
-    desc: "Gera seu próprio micro-clima de raios e descargas."
+    id: "rare", name: "Ouro Solar", rarity: "Rara", 
+    effects: ["glow", "particles", "trail"], 
+    colors: { main: "#facc15", sub: "#ca8a04", neon: "#ffaa00", engine: "#ffaa00" },
+    desc: "Ligas de ouro marciano. Emite partículas estelares vibrantes."
+  },
+
+  // --- SUPER RARA ---
+  { 
+    id: "super_rare_2", name: "Vento Estelar", rarity: "Super Rara", 
+    effects: ["glow", "trail", "neonPulse"], 
+    colors: { main: "#06b6d4", sub: "#164e63", neon: "#a5f3fc", engine: "#06b6d4" },
+    desc: "Aerodinâmica perfeita para cortar o vácuo espacial."
   },
   { 
     id: "super_rare_1", name: "Estrela de Prata", rarity: "Super Rara", 
@@ -107,11 +99,13 @@ export const SKINS_CONFIG: SkinConfig[] = [
     desc: "Chrome interestelar puro, reflete a luz de mil sóis."
   },
   { 
-    id: "super_rare_2", name: "Vento Estelar", rarity: "Super Rara", 
-    effects: ["glow", "trail", "neonPulse"], 
-    colors: { main: "#06b6d4", sub: "#164e63", neon: "#a5f3fc", engine: "#06b6d4" },
-    desc: "Aerodinâmica perfeita para cortar o vácuo espacial."
+    id: "super_rare", name: "Azul Titânio", rarity: "Super Rara", 
+    effects: ["glow", "particles", "trail", "animation"], 
+    colors: { main: "#3b82f6", sub: "#1d4ed8", neon: "#60a5fa", engine: "#3b82f6" },
+    desc: "Exaustores de antimatéria gerando propulsão ultra focada."
   },
+
+  // --- LENDÁRIA ---
   { 
     id: "legendary_1", name: "Sol Negro", rarity: "Lendária", 
     effects: ["glow", "particles", "energyCore", "neonPulse"], 
@@ -125,6 +119,14 @@ export const SKINS_CONFIG: SkinConfig[] = [
     desc: "Renascida das cinzas de uma supernova catastrófica."
   },
   { 
+    id: "legendary", name: "Rubi Carmesim", rarity: "Lendária", 
+    effects: ["glow", "particles", "trail", "animation", "energyCore"], 
+    colors: { main: "#ef4444", sub: "#b91c1c", neon: "#ff0000", engine: "#ffcc00" },
+    desc: "Núcleos de energia Carmesim reativos. A elite da frota."
+  },
+
+  // --- ULTRA LENDÁRIA ---
+  { 
     id: "ultra_1", name: "Singularidade", rarity: "Ultra Lendária", 
     effects: ["glow", "particles", "trail", "animation", "energyCore", "neonPulse"], 
     colors: { main: "#0f172a", sub: "#000000", neon: "#6366f1", engine: "#4f46e5" },
@@ -136,8 +138,14 @@ export const SKINS_CONFIG: SkinConfig[] = [
     colors: { main: "#ffffff", sub: "#94a3b8", neon: "#facc15", engine: "#f59e0b" },
     desc: "Uma relíquia do fim dos tempos, pura luz sólida."
   },
+  { 
+    id: "ultra", name: "Vórtice Negro", rarity: "Ultra Lendária", 
+    effects: ["glow", "particles", "trail", "animation", "energyCore", "neonPulse"], 
+    colors: { main: "#111111", sub: "#000000", neon: "#c084fc", engine: "#c084fc" },
+    desc: "Tecnologia alienígena proibida. Distorce o espaço ao redor."
+  },
 
-  // MASTERY SKINS (Unlocked by High Score)
+  // --- MASTERY SKINS (Unlocked by High Score) ---
   { 
     id: "mastery_common", name: "Desafiante", rarity: "Comum", 
     effects: ["glow"], 

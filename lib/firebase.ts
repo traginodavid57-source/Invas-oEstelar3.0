@@ -15,4 +15,21 @@ const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 const db = getFirestore(app);
 const auth = getAuth(app);
 
+// Connectivity diagnostic for Firestore
+import { doc, getDocFromServer } from 'firebase/firestore';
+async function testConnection() {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+    console.log("Firestore connection successful.");
+  } catch (error) {
+    console.error("Firestore connectivity diagnostic failed:", error);
+    if (error instanceof Error && (error.message.includes('unavailable') || error.message.includes('offline'))) {
+      console.error("Critical: Cloud Firestore backend is unreachable. Verify your projectId and ensure the database is enabled.");
+    }
+  }
+}
+if (typeof window !== 'undefined') {
+  testConnection();
+}
+
 export { app, db, auth };

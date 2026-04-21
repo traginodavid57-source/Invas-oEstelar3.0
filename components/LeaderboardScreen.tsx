@@ -10,7 +10,7 @@ import { db } from "@/lib/firebase";
 
 export default function LeaderboardScreen() {
   const { setScreen } = useGameStore();
-  const [leaders, setLeaders] = useState<{ name: string; score: number }[]>([]);
+  const [leaders, setLeaders] = useState<{ name: string; score: number; avatar?: string }[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -25,6 +25,7 @@ export default function LeaderboardScreen() {
         const players = snap.docs.map((doc) => ({
           name: doc.data().nome || "Piloto X",
           score: doc.data().pontos || 0,
+          avatar: doc.data().avatar || "👽"
         }));
         setLeaders(players);
       } catch (err) {
@@ -35,6 +36,10 @@ export default function LeaderboardScreen() {
     };
     fetchLeaders();
   }, []);
+
+  const isEmoji = (str?: string) => {
+    return !str?.startsWith('data:image') && !str?.startsWith('http');
+  };
 
   return (
     <div className="w-full h-full flex flex-col p-6 pt-24 overflow-y-auto pb-10">
@@ -72,6 +77,14 @@ export default function LeaderboardScreen() {
                   >
                     #{idx + 1}
                   </span>
+                  <div className="w-10 h-10 rounded-xl bg-black/40 flex items-center justify-center text-lg border border-white/10 relative overflow-hidden shrink-0">
+                    {isEmoji(p.avatar) ? (
+                      <span className="relative z-10">{p.avatar || '👽'}</span>
+                    ) : (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={p.avatar || ''} alt={p.name} className="w-full h-full object-cover z-10" />
+                    )}
+                  </div>
                   <span className="text-white font-bold tracking-wider">
                     {p.name}
                   </span>

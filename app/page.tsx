@@ -1,5 +1,6 @@
 'use client';
 
+// Triggering build refresh to resolve SegmentViewNode and call related bundler errors
 import { useGameStore } from '@/lib/store';
 import MenuScreen from '@/components/MenuScreen';
 import GameCanvas from '@/components/GameCanvas';

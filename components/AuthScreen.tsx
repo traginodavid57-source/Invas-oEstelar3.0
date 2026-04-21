@@ -1,3 +1,5 @@
+'use client';
+
 import { useState, useEffect } from 'react';
 import { useGameStore } from '@/lib/store';
 import { auth } from '@/lib/firebase';
