@@ -5,6 +5,7 @@ Data: 21 de Abril de 2026
 - **Sistema de Amizade:** Busca e adição de amigos via UID agora funcional.
 - **Doações com Motivo:** Adicionado campo obrigatório de 'Motivo' no Modal Comando Central.
 - **Convites de Batalha:** Sistema de notificações em tempo real para convidar amigos para a partida.
+- **Desbloqueio Admin:** Função de 'Desbloquear Tudo' aprimorada para liberar todas as skins (Loja + Maestria).
 
 ## 🛠️ INFRAESTRUTURA E SEGURANÇA:
 - **Fix de Conexão:** Implementado `experimentalForceLongPolling` para estabilidade no preview.

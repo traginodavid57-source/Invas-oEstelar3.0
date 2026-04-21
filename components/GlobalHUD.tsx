@@ -18,6 +18,7 @@ import { useState, useEffect } from "react";
 import Button from "./ui/Button";
 import { doc, updateDoc, increment, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { SKINS_CONFIG } from "@/lib/skins";
 
 export default function GlobalHUD() {
   const {
@@ -619,9 +620,9 @@ export default function GlobalHUD() {
                  <div className="flex flex-col gap-2">
                     <h3 className="text-white/50 text-xs uppercase tracking-widest font-bold font-orbitron mb-2">Sistemas de Teste</h3>
                     <Button variant="secondary" onClick={() => updateProfile({ 
-                        unlockedSkins: ['basic', 'alt', 'neon', 'rare', 'legendary'] 
+                        unlockedSkins: SKINS_CONFIG.map(s => s.id) 
                     })}>
-                      Desbloquear Todas as Skins
+                      Desbloquear Todas as Skins (Loja + Maestria)
                     </Button>
                     <Button variant="danger" onClick={() => {
                         setIsAdminOpen(false);
