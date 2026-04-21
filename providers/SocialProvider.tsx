@@ -5,28 +5,30 @@ import { onAuthStateChanged } from "firebase/auth";
 import { auth, db } from "@/lib/firebase";
 import { startSocialListener, stopSocialListener } from "@/lib/social-listener";
 import { startFriendListener, stopFriendListener } from "@/lib/friend-listener";
-import { doc, updateDoc } from "firebase/firestore";
+import { doc, updateDoc, addDoc, collection } from "firebase/firestore";
 import { motion, AnimatePresence } from "motion/react";
 import { Gamepad2, X, Check, UserPlus } from "lucide-react";
 import Button from "@/components/ui/Button";
+import { useRouter } from "next/navigation";
 
 interface NotificationItem {
   id: string;
+  fromId?: string;
+  receiverId?: string;
   fromName: string;
   type?: string;
+  sessionId?: string;
 }
 
-interface SocialContextType {
-  activeInvite: NotificationItem | null;
-}
-
-const SocialContext = createContext<SocialContextType | undefined>(undefined);
+const SocialContext = createContext<any>(undefined);
 
 export function SocialProvider({ children }: { children: React.ReactNode }) {
   const [gameInvites, setGameInvites] = useState<NotificationItem[]>([]);
   const [friendRequests, setFriendRequests] = useState<NotificationItem[]>([]);
   const [activeInvite, setActiveInvite] = useState<NotificationItem | null>(null);
+
   const processedRef = useRef<Set<string>>(new Set());
+  const router = useRouter();
 
   useEffect(() => {
     const unsubAuth = onAuthStateChanged(auth, (user) => {
@@ -50,6 +52,7 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  // Junta notificações
   useEffect(() => {
     const all = [...gameInvites, ...friendRequests];
 
@@ -65,19 +68,36 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
 
   const handleResponse = async (item: NotificationItem, status: 'accepted' | 'rejected') => {
     try {
+      // 👤 AMIZADE
       if (item.type === "friend_request") {
+
+        if (status === "accepted") {
+          await addDoc(collection(db, "friends"), {
+            users: [item.fromId, item.receiverId],
+            createdAt: Date.now()
+          });
+        }
+
         await updateDoc(doc(db, "friend_requests", item.id), {
           status,
           respondedAt: Date.now()
         });
-      } else {
+
+      } 
+      // 🎮 JOGO
+      else {
         await updateDoc(doc(db, "social_notifications", item.id), {
           status,
           respondedAt: Date.now()
         });
+
+        if (status === "accepted" && item.sessionId) {
+          router.push(`/game/${item.sessionId}`);
+        }
       }
 
       setActiveInvite(null);
+
     } catch (e) {
       console.error("Erro:", e);
     }
@@ -92,7 +112,7 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
           <motion.div
             className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60"
           >
-            <div className="bg-zinc-900 p-6 rounded-2xl text-center w-[300px]">
+            <div className="bg-zinc-900 p-6 rounded-2xl text-center w-[320px]">
 
               {activeInvite.type === "friend_request" ? (
                 <>
@@ -116,6 +136,7 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
                 <Button onClick={() => handleResponse(activeInvite, "accepted")}>
                   <Check /> Aceitar
                 </Button>
+
                 <Button onClick={() => handleResponse(activeInvite, "rejected")}>
                   <X /> Recusar
                 </Button>
