@@ -106,8 +106,13 @@ export default function GlobalHUD() {
   );
 
   const unsubGame = onSnapshot(qGame, (snapshot) => {
-    snapshot.docChanges().forEach((change) => {
-      if (change.type === "added") {
+    snapshot.forEach((docSnap) => {
+  const data = docSnap.data();
+
+  if (data.type === "challenge" || data.type === "game_invite") {
+    setIncomingGameInv({ id: docSnap.id, ...data });
+  }
+});
         const data = change.doc.data();
 
         if (data.type === "challenge" || data.type === "game_invite") {
