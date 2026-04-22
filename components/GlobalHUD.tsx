@@ -92,38 +92,53 @@ export default function GlobalHUD() {
 
   // Real-time Social Listeners
   useEffect(() => {
-    if (!profile.id || !mounted) return;
-    
-    const normalizedUid = profile.id.trim().toLowerCase();
-    console.log('🛰️ [SOCIAL] Listener de Notificações Ativo para:', normalizedUid);
+  if (!profile.id || !mounted) return;
 
-    // Global Notification Listener (Experimental for v3.5 stability)
-    const qNotifications = query(
-      collection(db, "social_notifications"),
-      where("targetUid", "==", normalizedUid),
-      where("status", "==", "pending")
-    );
+  const uid = profile.id.trim();
 
-    const unsub = onSnapshot(qNotifications, (snapshot) => {
-      snapshot.docChanges().forEach((change) => {
-        if (change.type === "added") {
-          const data = change.doc.data();
-          console.log('📧 [SOCIAL] Nova notificação recebida:', data.type);
-          
-          if (data.type === "friend_request") {
-            setIncomingFriendReq({ id: change.doc.id, ...data });
-          } else if (data.type === "game_invite") {
-            setIncomingGameInv({ id: change.doc.id, ...data });
-          }
+  console.log("🚀 Listener social ativo:", uid);
+
+  // 🎮 CONVITES DE JOGO
+  const qGame = query(
+    collection(db, "social_notifications"),
+    where("targetUid", "==", uid),
+    where("status", "==", "pending")
+  );
+
+  const unsubGame = onSnapshot(qGame, (snapshot) => {
+    snapshot.docChanges().forEach((change) => {
+      if (change.type === "added") {
+        const data = change.doc.data();
+
+        if (data.type === "challenge" || data.type === "game_invite") {
+          setIncomingGameInv({ id: change.doc.id, ...data });
         }
-      });
+      }
     });
+  });
 
-    return () => {
-      console.log('🛑 [SOCIAL] Desativando Listener para:', normalizedUid);
-      unsub();
-    };
-  }, [profile.id]);
+  // 👤 PEDIDOS DE AMIZADE
+  const qFriend = query(
+    collection(db, "friend_requests"),
+    where("receiverId", "==", uid),
+    where("status", "==", "pending")
+  );
+
+  const unsubFriend = onSnapshot(qFriend, (snapshot) => {
+    snapshot.docChanges().forEach((change) => {
+      if (change.type === "added") {
+        const data = change.doc.data();
+        setIncomingFriendReq({ id: change.doc.id, ...data });
+      }
+    });
+  });
+
+  return () => {
+    unsubGame();
+    unsubFriend();
+  };
+
+}, [profile.id, mounted]);
 
   const acceptFriend = async () => {
     if (!incomingFriendReq) return;
@@ -133,7 +148,7 @@ export default function GlobalHUD() {
       await setDoc(doc(db, "users", profile.id, "friends", fromId), { addedAt: Date.now() });
       await setDoc(doc(db, "users", fromId, "friends", profile.id), { addedAt: Date.now() });
       // Clear notification
-      await deleteDoc(doc(db, "social_notifications", incomingFriendReq.id));
+      await deleteDoc(doc(db, "friend_requests", incomingFriendReq.id));
       setIncomingFriendReq(null);
       alert(`${fromName} agora é seu aliado!`);
     } catch (e) { console.error(e); }
@@ -142,14 +157,14 @@ export default function GlobalHUD() {
   const acceptInvite = async () => {
     if (!incomingGameInv) return;
     try {
-      const { sessionId, fromId, mode } = incomingGameInv;
+      const { sessionId, mode } = incomingGameInv;
       const sessSnap = await getDoc(doc(db, "sessions", sessionId));
       if (sessSnap.exists()) {
         const sessData = sessSnap.data();
         setMultiplayer({
           isCoop: true,
           sessionId: sessionId,
-          partner: sessData.p1
+          partner: sessData.p1.id === profile.id ? sessData.p2 : sessData.p1
         });
         setGameMode(mode || "classic");
         setPhase(1);
@@ -219,9 +234,9 @@ export default function GlobalHUD() {
                <div className="flex gap-2">
                   <Button variant="primary" className="flex-1 text-xs py-2 bg-[#00ffaa] text-black" onClick={acceptFriend}>ACEITAR</Button>
                   <Button variant="secondary" className="flex-1 text-xs py-2" onClick={async () => {
-                    await deleteDoc(doc(db, "friend_requests", incomingFriendReq.id));
-                    setIncomingFriendReq(null);
-                  }}>IGNORAR</Button>
+  await deleteDoc(doc(db, "friend_requests", incomingFriendReq.id));
+  setIncomingFriendReq(null);
+}}>IGNORAR</Button>
                </div>
             </div>
           </motion.div>
@@ -248,7 +263,7 @@ export default function GlobalHUD() {
                <div className="flex flex-col gap-3">
                   <Button variant="primary" className="w-full py-4 bg-[#c084fc] text-white text-lg font-black" onClick={acceptInvite}>ACEITAR O CHAMADO</Button>
                   <Button variant="secondary" className="w-full" onClick={async () => {
-                    await deleteDoc(doc(db, "game_invites", incomingGameInv.id));
+                    await deleteDoc(doc(db, "social_notifications", incomingGameInv.id));
                     setIncomingGameInv(null);
                   }}>FUGIR DA BATALHA</Button>
                </div>
