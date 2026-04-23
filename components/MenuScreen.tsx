@@ -8,6 +8,7 @@ import { AnimatePresence } from "motion/react";
 import { useEffect, useState } from "react";
 import { collection, query, orderBy, limit, getDocs, onSnapshot, doc, getDoc, setDoc, addDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { sendFriendRequest, sendGameInvite } from "@/lib/social-actions";
 
 export default function MenuScreen() {
   const { setScreen, profile, setGameMode, setPhase, setGameStatus, setMultiplayer, transferCoins } = useGameStore();
@@ -37,16 +38,8 @@ export default function MenuScreen() {
       if (!targetSnap.exists()) {
         alert("Piloto não encontrado!");
       } else {
-        const normalizedTargetUid = friendUid.trim().toLowerCase();
-        // Send a notification instead of direct request
-        await addDoc(collection(db, "social_notifications"), {
-          type: "friend_request",
-          fromId: profile.id,
-          fromName: profile.name,
-          targetUid: normalizedTargetUid,
-          status: "pending",
-          timestamp: Date.now()
-        });
+        const targetName = targetSnap.data()?.name || "Piloto";
+        await sendFriendRequest(friendUid.trim(), targetName);
         setFriendUid("");
         alert("Pedido de aliança enviado!");
       }
@@ -368,17 +361,7 @@ export default function MenuScreen() {
                                 });
                                 
                                  // Send invitation notification via unified social collection
-                                 const normalizedFriendUid = friend.id.trim().toLowerCase();
-                                 await addDoc(collection(db, "social_notifications"), {
-                                    type: "game_invite",
-                                    fromId: profile.id, 
-                                    fromName: profile.name,
-                                    targetUid: normalizedFriendUid, 
-                                    status: "pending",
-                                    sessionId: sessionId,
-                                    mode: isModeChoiceOpen,
-                                    timestamp: Date.now()
-                                 });
+                                 await sendGameInvite(friend.id, friend.name, sessionId, isModeChoiceOpen || "classic");
 
                                 setMultiplayer({
                                    isCoop: true,
