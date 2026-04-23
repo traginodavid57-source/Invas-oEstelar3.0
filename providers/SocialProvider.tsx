@@ -11,6 +11,8 @@ import { Gamepad2, X, Check, UserPlus } from "lucide-react";
 import Button from "@/components/ui/Button";
 import { useRouter } from "next/navigation";
 
+import { useGameStore } from "@/lib/store";
+
 interface NotificationItem {
   id: string;
   fromId?: string;
@@ -18,6 +20,7 @@ interface NotificationItem {
   fromName: string;
   type?: string;
   sessionId?: string;
+  mode?: string;
 }
 
 const SocialContext = createContext<any>(undefined);
@@ -26,15 +29,16 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
   const [gameInvites, setGameInvites] = useState<NotificationItem[]>([]);
   const [friendRequests, setFriendRequests] = useState<NotificationItem[]>([]);
   const [activeInvite, setActiveInvite] = useState<NotificationItem | null>(null);
-
   const processedRef = useRef<Set<string>>(new Set());
   const router = useRouter();
+  
+  const { profile, setMultiplayer, setGameMode, setPhase, setGameStatus, setScreen } = useGameStore();
 
   useEffect(() => {
     const unsubAuth = onAuthStateChanged(auth, (user) => {
       if (user) {
-        startSocialListener(user.uid, setGameInvites);
-        startFriendListener(user.uid, setFriendRequests);
+        startSocialListener(user.uid, (invites: any[]) => setGameInvites(invites));
+        startFriendListener(user.uid, (requests: any[]) => setFriendRequests(requests));
       } else {
         stopSocialListener();
         stopFriendListener();
@@ -44,21 +48,13 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
         processedRef.current.clear();
       }
     });
-
-    return () => {
-      unsubAuth();
-      stopSocialListener();
-      stopFriendListener();
-    };
+    return () => { unsubAuth(); stopSocialListener(); stopFriendListener(); };
   }, []);
 
-  // Junta notificações
   useEffect(() => {
     const all = [...gameInvites, ...friendRequests];
-
     if (all.length > 0) {
       const latest = all[0];
-
       if (!processedRef.current.has(latest.id)) {
         setActiveInvite(latest);
         processedRef.current.add(latest.id);
@@ -68,77 +64,63 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
 
   const handleResponse = async (item: NotificationItem, status: 'accepted' | 'rejected') => {
     try {
-      // 👤 AMIZADE
       if (item.type === "friend_request") {
-
         if (status === "accepted") {
-          await addDoc(collection(db, "friends"), {
-            users: [item.fromId, item.receiverId],
-            createdAt: Date.now()
+          await addDoc(collection(db, "friends"), { 
+            users: [item.fromId, item.receiverId || profile.id], 
+            createdAt: Date.now() 
           });
         }
-
-        await updateDoc(doc(db, "friend_requests", item.id), {
-          status,
-          respondedAt: Date.now()
-        });
-
-      } 
-      // 🎮 JOGO
-      else {
-        await updateDoc(doc(db, "social_notifications", item.id), {
-          status,
-          respondedAt: Date.now()
-        });
-
+        await updateDoc(doc(db, "friend_requests", item.id), { status, respondedAt: Date.now() });
+      } else {
+        await updateDoc(doc(db, "social_notifications", item.id), { status, respondedAt: Date.now() });
         if (status === "accepted" && item.sessionId) {
-          router.push(`/game/${item.sessionId}`);
+          // Sync with game store
+          setMultiplayer({
+            isCoop: true,
+            sessionId: item.sessionId,
+            partner: { id: item.fromId || "", name: item.fromName, avatar: "👽", x: 0, y: 0, lives: 3, isDead: false }
+          });
+          setGameMode((item.mode as any) || "classic");
+          setPhase(1);
+          setGameStatus("playing");
+          setScreen("game");
         }
       }
-
       setActiveInvite(null);
-
-    } catch (e) {
-      console.error("Erro:", e);
-    }
+    } catch (e) { console.error("Erro:", e); }
   };
 
   return (
-    <SocialContext.Provider value={{ activeInvite }}>
+    <SocialContext.Provider value={{ activeInvite, handleResponse }}>
       {children}
-
       <AnimatePresence>
         {activeInvite && (
-          <motion.div
-            className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60"
-          >
-            <div className="bg-zinc-900 p-6 rounded-2xl text-center w-[320px]">
-
+          <motion.div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm">
+            <div className="bg-zinc-900 border border-white/10 p-8 rounded-[2.5rem] text-center w-[360px] shadow-2xl">
               {activeInvite.type === "friend_request" ? (
                 <>
-                  <UserPlus className="mx-auto mb-4 text-blue-400" />
-                  <h2 className="text-white text-lg mb-2">Pedido de amizade</h2>
-                  <p className="text-gray-400 mb-4">
-                    {activeInvite.fromName} quer ser seu amigo
-                  </p>
+                  <div className="w-20 h-20 bg-blue-500/20 rounded-full flex items-center justify-center mx-auto mb-6">
+                    <UserPlus className="w-10 h-10 text-blue-400" />
+                  </div>
+                  <h2 className="text-white text-2xl font-bold mb-2">Pedido de Aliança</h2>
+                  <p className="text-gray-400 mb-8">{activeInvite.fromName} quer se juntar à sua frota!</p>
                 </>
               ) : (
                 <>
-                  <Gamepad2 className="mx-auto mb-4 text-purple-400" />
-                  <h2 className="text-white text-lg mb-2">Desafio recebido</h2>
-                  <p className="text-gray-400 mb-4">
-                    {activeInvite.fromName} te desafiou
-                  </p>
+                  <div className="w-20 h-20 bg-purple-500/20 rounded-full flex items-center justify-center mx-auto mb-6">
+                    <Gamepad2 className="w-10 h-10 text-purple-400" />
+                  </div>
+                  <h2 className="text-white text-2xl font-bold mb-2">Desafio Recebido!</h2>
+                  <p className="text-gray-400 mb-8">{activeInvite.fromName} te convocou para uma missão!</p>
                 </>
               )}
-
-              <div className="flex gap-2">
-                <Button onClick={() => handleResponse(activeInvite, "accepted")}>
-                  <Check /> Aceitar
+              <div className="flex flex-col gap-3">
+                <Button className="w-full py-4 text-lg" onClick={() => handleResponse(activeInvite, "accepted")}>
+                  <Check className="mr-2" /> Aceitar
                 </Button>
-
-                <Button onClick={() => handleResponse(activeInvite, "rejected")}>
-                  <X /> Recusar
+                <Button variant="secondary" className="w-full py-4 text-lg" onClick={() => handleResponse(activeInvite, "rejected")}>
+                  <X className="mr-2" /> Recusar
                 </Button>
               </div>
             </div>

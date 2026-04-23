@@ -1,11 +1,4 @@
-import {
-  collection,
-  query,
-  where,
-  orderBy,
-  onSnapshot,
-  Unsubscribe
-} from "firebase/firestore";
+import { collection, query, where, orderBy, onSnapshot, Unsubscribe } from "firebase/firestore";
 import { db } from "./firebase";
 
 let globalUnsubscribe: Unsubscribe | null = null;
@@ -20,27 +13,12 @@ export interface GameInvite {
   type?: string;
 }
 
-export function startSocialListener(
-  uid: string,
-  onUpdate: (invites: GameInvite[]) => void
-) {
+export function startSocialListener(uid: string, onUpdate: (invites: GameInvite[]) => void) {
   stopSocialListener();
-
   if (!uid) return;
-
-  const q = query(
-    collection(db, "social_notifications"),
-    where("targetUid", "==", uid),
-    where("status", "==", "pending"),
-    orderBy("timestamp", "desc")
-  );
-
+  const q = query(collection(db, "social_notifications"), where("targetUid", "==", uid), where("status", "==", "pending"), orderBy("timestamp", "desc"));
   globalUnsubscribe = onSnapshot(q, (snapshot) => {
-    const invites: GameInvite[] = snapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data()
-    } as GameInvite));
-
+    const invites: GameInvite[] = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as GameInvite));
     console.log("GAME:", invites);
     onUpdate(invites);
   });

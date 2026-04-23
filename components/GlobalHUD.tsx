@@ -36,8 +36,10 @@ import {
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { SKINS_CONFIG } from "@/lib/skins";
+import { useSocial } from "@/providers/SocialProvider";
 
 export default function GlobalHUD() {
+  const { activeInvite, handleResponse } = useSocial();
   const {
     profile,
     screen,
@@ -75,10 +77,6 @@ export default function GlobalHUD() {
   const [authError, setAuthError] = useState(false);
   const [mounted, setMounted] = useState(false);
   
-  // Real-time Social States
-  const [incomingFriendReq, setIncomingFriendReq] = useState<any>(null);
-  const [incomingGameInv, setIncomingGameInv] = useState<any>(null);
-
   useEffect(() => {
     setMounted(true);
   }, []);
@@ -89,98 +87,6 @@ export default function GlobalHUD() {
       window.alert(msg);
     }
   }, [gift]);
-
-  // Real-time Social Listeners
-  useEffect(() => {
-  if (!profile.id || !mounted) return;
-
-  const uid = profile.id.trim();
-
-  console.log("🚀 Listener social ativo:", uid);
-
-  // 🎮 CONVITES DE JOGO
-  const qGame = query(
-    collection(db, "social_notifications"),
-    where("targetUid", "==", uid),
-    where("status", "==", "pending")
-  );
-
-  const unsubGame = onSnapshot(qGame, (snapshot) => {
-    snapshot.forEach((docSnap) => {
-  const data = docSnap.data();
-
-  if (data.type === "challenge" || data.type === "game_invite") {
-    setIncomingGameInv({ id: docSnap.id, ...data });
-  }
-});
-        const data = change.doc.data();
-
-        if (data.type === "challenge" || data.type === "game_invite") {
-          setIncomingGameInv({ id: change.doc.id, ...data });
-        }
-      }
-    });
-  });
-
-  // 👤 PEDIDOS DE AMIZADE
-  const qFriend = query(
-    collection(db, "friend_requests"),
-    where("receiverId", "==", uid),
-    where("status", "==", "pending")
-  );
-
-  const unsubFriend = onSnapshot(qFriend, (snapshot) => {
-    snapshot.docChanges().forEach((change) => {
-      if (change.type === "added") {
-        const data = change.doc.data();
-        setIncomingFriendReq({ id: change.doc.id, ...data });
-      }
-    });
-  });
-
-  return () => {
-    unsubGame();
-    unsubFriend();
-  };
-
-}, [profile.id, mounted]);
-
-  const acceptFriend = async () => {
-    if (!incomingFriendReq) return;
-    try {
-      const { fromId, fromName } = incomingFriendReq;
-      // Add mutual friendship
-      await setDoc(doc(db, "users", profile.id, "friends", fromId), { addedAt: Date.now() });
-      await setDoc(doc(db, "users", fromId, "friends", profile.id), { addedAt: Date.now() });
-      // Clear notification
-      await deleteDoc(doc(db, "friend_requests", incomingFriendReq.id));
-      setIncomingFriendReq(null);
-      alert(`${fromName} agora é seu aliado!`);
-    } catch (e) { console.error(e); }
-  };
-
-  const acceptInvite = async () => {
-    if (!incomingGameInv) return;
-    try {
-      const { sessionId, mode } = incomingGameInv;
-      const sessSnap = await getDoc(doc(db, "sessions", sessionId));
-      if (sessSnap.exists()) {
-        const sessData = sessSnap.data();
-        setMultiplayer({
-          isCoop: true,
-          sessionId: sessionId,
-          partner: sessData.p1.id === profile.id ? sessData.p2 : sessData.p1
-        });
-        setGameMode(mode || "classic");
-        setPhase(1);
-        setGameStatus("playing");
-        setScreen("game");
-      }
-      // Clear notification
-      await deleteDoc(doc(db, "social_notifications", incomingGameInv.id));
-      setIncomingGameInv(null);
-    } catch (e) { console.error(e); }
-  };
 
   const handleAdminAuth = () => {
     if (adminPassword === "estelar2024") {
@@ -217,66 +123,6 @@ export default function GlobalHUD() {
 
   return (
     <>
-      {/* Friend Request Modal */}
-      <AnimatePresence>
-        {incomingFriendReq && (
-          <motion.div
-            initial={{ opacity: 0, y: 100 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 100 }}
-            className="fixed bottom-10 right-10 z-[300] w-full max-w-xs"
-          >
-            <div className="glass p-6 rounded-3xl border border-[#00ffaa]/30 shadow-[0_0_30px_rgba(0,255,170,0.2)]">
-               <div className="flex items-center gap-3 mb-4">
-                  <div className="w-10 h-10 rounded-full bg-[#00ffaa]/10 flex items-center justify-center">
-                    <UserPlus className="w-5 h-5 text-[#00ffaa]" />
-                  </div>
-                  <div>
-                    <h4 className="text-white text-sm font-bold uppercase">Novo Aliado</h4>
-                    <span className="text-[10px] text-white/50">{incomingFriendReq.fromName} quer se juntar a você</span>
-                  </div>
-               </div>
-               <div className="flex gap-2">
-                  <Button variant="primary" className="flex-1 text-xs py-2 bg-[#00ffaa] text-black" onClick={acceptFriend}>ACEITAR</Button>
-                  <Button variant="secondary" className="flex-1 text-xs py-2" onClick={async () => {
-  await deleteDoc(doc(db, "friend_requests", incomingFriendReq.id));
-  setIncomingFriendReq(null);
-}}>IGNORAR</Button>
-               </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Game Invite Modal */}
-      <AnimatePresence>
-        {incomingGameInv && (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.8 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.8 }}
-            className="fixed inset-0 z-[400] flex items-center justify-center p-6 bg-black/80 backdrop-blur-md"
-          >
-            <div className="glass p-8 rounded-[2.5rem] border-2 border-[#c084fc]/40 shadow-[0_0_50px_rgba(192,132,252,0.3)] max-w-sm w-full text-center">
-               <div className="w-20 h-20 rounded-full bg-[#c084fc]/20 flex items-center justify-center mx-auto mb-6">
-                 <Gamepad2 className="w-10 h-10 text-[#c084fc] animate-pulse" />
-               </div>
-               <h2 className="text-2xl font-black text-white uppercase tracking-tighter mb-2">Chamado de Combate!</h2>
-               <p className="text-white/60 text-sm mb-8 px-4">
-                 O piloto <span className="text-[#c084fc] font-bold">{incomingGameInv.fromName}</span> está te convocando para uma missão no modo {incomingGameInv.mode}!
-               </p>
-               <div className="flex flex-col gap-3">
-                  <Button variant="primary" className="w-full py-4 bg-[#c084fc] text-white text-lg font-black" onClick={acceptInvite}>ACEITAR O CHAMADO</Button>
-                  <Button variant="secondary" className="w-full" onClick={async () => {
-                    await deleteDoc(doc(db, "social_notifications", incomingGameInv.id));
-                    setIncomingGameInv(null);
-                  }}>FUGIR DA BATALHA</Button>
-               </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
       {/* Gift Notification Modal */}
       <AnimatePresence>
         {gift && (
