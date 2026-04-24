@@ -3,12 +3,12 @@
 import { useGameStore } from "@/lib/store";
 import Button from "@/components/ui/Button";
 import { motion } from "motion/react";
-import { Play, Trophy, ShoppingCart, User, Settings, Shield, Zap, X, Users, Coins, Skull, Heart, Send, Copy, Check, UserPlus, Gift } from "lucide-react";
+import { Play, Trophy, ShoppingCart, User, Settings, Shield, Zap, X, Users, Coins, Skull, Heart, Send, Copy, Check, UserPlus, Gift, Trash2 } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { useEffect, useState } from "react";
-import { collection, query, orderBy, limit, getDocs, onSnapshot, doc, getDoc, setDoc, addDoc } from "firebase/firestore";
+import { collection, query, orderBy, limit, getDocs, onSnapshot, doc, getDoc, setDoc, addDoc, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { sendFriendRequest, sendGameInvite } from "@/lib/social-actions";
+import { sendFriendRequest, sendGameInvite, removeFriend } from "@/lib/social-actions";
 
 export default function MenuScreen() {
   const { setScreen, profile, setGameMode, setPhase, setGameStatus, setMultiplayer, transferCoins } = useGameStore();
@@ -71,16 +71,28 @@ export default function MenuScreen() {
 
   useEffect(() => {
     if (!profile.id) return;
-    // Basic online friends check (for real we'd need a lastSeen field, but we'll list added friends)
-    const unsub = onSnapshot(collection(db, "users", profile.id, "friends"), async (snapshot) => {
+    
+    // Updated friend listener to use the global 'friends' collection
+    const q = query(collection(db, "friends"), where("users", "array-contains", profile.id));
+    
+    const unsub = onSnapshot(q, async (snapshot) => {
        const friendsData = await Promise.all(snapshot.docs.map(async (fDoc) => {
-         const friendSnap = await getDoc(doc(db, "users", fDoc.id));
+         const data = fDoc.data();
+         const friendId = data.users.find((id: string) => id !== profile.id);
+         if (!friendId) return null;
+         
+         const friendSnap = await getDoc(doc(db, "users", friendId));
          if (friendSnap.exists()) {
-           return { id: fDoc.id, ...friendSnap.data() } as any;
+           return { id: friendId, ...friendSnap.data() } as any;
          }
          return null;
        }));
-       setOnlineFriends(friendsData.filter(Boolean));
+
+       // Deduplicate by ID and ensure ID exists
+       const filtered = friendsData.filter((f): f is any => f !== null && f.id);
+       const unique = Array.from(new Map(filtered.map(f => [f.id, f])).values());
+       
+       setOnlineFriends(unique);
     });
     return () => unsub();
   }, [profile.id]);
@@ -338,8 +350,8 @@ export default function MenuScreen() {
                  </button>
                  <h2 className="text-xl font-black text-center uppercase tracking-widest text-[#00d2ff] mb-6">Convidar Aliança</h2>
                  <div className="flex flex-col gap-3 max-h-[300px] overflow-y-auto mb-6">
-                    {onlineFriends.map(friend => (
-                       <div key={friend.id} className="flex justify-between items-center bg-white/5 p-4 rounded-2xl border border-white/10">
+                    {onlineFriends.map((friend, idx) => (
+                       <div key={`inv-${friend.id}-${idx}`} className="flex justify-between items-center bg-white/5 p-4 rounded-2xl border border-white/10">
                           <div className="flex items-center gap-3">
                              <div className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-lg shrink-0">
                                 {isEmoji(friend.avatar) ? friend.avatar : '👽'}
@@ -457,8 +469,8 @@ export default function MenuScreen() {
                     {/* Friend List Selection for Invite */}
                     <div className="flex flex-col gap-3 max-h-[250px] overflow-y-auto mb-4 custom-scrollbar">
                        <span className="text-[10px] text-white/40 uppercase font-bold tracking-widest block mb-1">Lista de Aliança</span>
-                       {onlineFriends.map(friend => (
-                          <div key={friend.id} className="flex justify-between items-center bg-white/5 p-4 rounded-2xl border border-white/10">
+                       {onlineFriends.map((friend, idx) => (
+                          <div key={`soc-${friend.id}-${idx}`} className="flex justify-between items-center bg-white/5 p-4 rounded-2xl border border-white/10">
                              <div className="flex items-center gap-3">
                                 <div className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-sm shrink-0 overflow-hidden">
                                    {isEmoji(friend.avatar) ? friend.avatar : (
@@ -472,6 +484,7 @@ export default function MenuScreen() {
                                 <button 
                                     onClick={() => setShowGiftModal({ id: friend.id, name: friend.name })}
                                     className="p-2 glass rounded-lg text-yellow-500 hover:bg-yellow-500/10 transition-colors"
+                                    title="Enviar Presente"
                                 >
                                     <Gift className="w-4 h-4" />
                                 </button>
@@ -483,8 +496,25 @@ export default function MenuScreen() {
                                         setIsSocialModalOpen(false);
                                     }}
                                     className="p-2 bg-[#00ffaa]/10 text-[#00ffaa] rounded-lg hover:bg-[#00ffaa]/20 transition-colors"
+                                    title="Convidar"
                                 >
                                     <Send className="w-4 h-4" />
+                                </button>
+                                <button 
+                                    onClick={async (e) => {
+                                        e.stopPropagation();
+                                        console.log("🗑️ Tentando remover amigo. Meu ID:", profile.id, "| ID do Amigo:", friend.id);
+                                        try {
+                                            await removeFriend(profile.id, friend.id);
+                                            console.log("✅ Remoção concluída no banco de dados.");
+                                        } catch (error) {
+                                            console.error("❌ Erro ao clicar na lixeira:", error);
+                                        }
+                                    }}
+                                    className="p-2 text-red-500 hover:text-red-400 transition-colors"
+                                    title="Desfazer amizade"
+                                >
+                                    <Trash2 size={20} />
                                 </button>
                              </div>
                           </div>

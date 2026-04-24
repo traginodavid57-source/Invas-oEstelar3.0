@@ -1,4 +1,4 @@
-import { addDoc, collection } from "firebase/firestore";
+import { addDoc, collection, getDocs, query, where, deleteDoc, doc } from "firebase/firestore";
 import { db, auth } from "./firebase";
 
 export async function sendFriendRequest(targetUid: string, targetName: string) {
@@ -31,4 +31,26 @@ export async function sendGameInvite(targetUid: string, targetName: string, sess
     mode: mode || null
   });
   console.log("Convite de jogo enviado");
+}
+
+export async function removeFriend(uid1: string, uid2: string) {
+  try {
+    console.log(`Buscando amizade entre ${uid1} e ${uid2}...`);
+    const q = query(collection(db, "friends"), where("users", "array-contains", uid1));
+    const snapshot = await getDocs(q);
+    let deleted = false;
+    
+    // Usando for...of para lidar com async/await corretamente dentro do loop
+    for (const document of snapshot.docs) {
+      const data = document.data();
+      if (data.users && data.users.includes(uid2)) {
+        await deleteDoc(doc(db, "friends", document.id));
+        console.log(`✅ Amizade desfeita! Documento ${document.id} deletado.`);
+        deleted = true;
+      }
+    }
+    if (!deleted) console.warn("❌ Nenhuma amizade encontrada no banco para esses dois IDs.");
+  } catch (error) {
+    console.error("Erro fatal ao remover amigo:", error);
+  }
 }
