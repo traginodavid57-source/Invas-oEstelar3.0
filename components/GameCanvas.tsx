@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useGameStore } from "@/lib/store";
 import { SKINS_CONFIG } from "@/lib/skins";
 import { db } from "@/lib/firebase";
-import { doc, onSnapshot, updateDoc, increment } from "firebase/firestore";
+import { doc, onSnapshot, updateDoc, increment, serverTimestamp } from "firebase/firestore";
 import { AnimatePresence, motion } from "motion/react";
 import { Zap, Shield, Coins } from "lucide-react";
 import Button from "./ui/Button";
@@ -36,19 +36,33 @@ export default function GameCanvas({ active }: { active: boolean }) {
             const s = gameState.current;
 
             if (pData) {
-               updatePartnerPos(pData.x || 0, pData.y || 0);
-               setMultiplayer({
-                 partner: {
-                    id: isMeHost ? data.guestId : data.hostId,
-                    name: isMeHost ? (data.guestName || "Guest") : (data.hostName || "Host"),
-                    avatar: isMeHost ? (data.guestAvatar || "👽") : (data.hostAvatar || "👨‍🚀"),
-                    x: pData.x || 0,
-                    y: pData.y || 0,
-                    lives: pData.lives ?? 3,
-                    isDead: pData.isDead || false,
-                    equippedWeapon: pData.equippedWeapon || "laser_basic"
-                 }
-               });
+               if (s) {
+                 s.partnerPos.targetX = pData.x || 0;
+                 s.partnerPos.targetY = pData.y || 0;
+                 s.partnerPos.weapon = pData.equippedWeapon || data[isMeHost ? 'guestWeapon' : 'hostWeapon'] || "laser_basic";
+               }
+               
+               // Throttled store update for state-heavy info to prevent unnecessary re-renders
+               const currentPartner = useGameStore.getState().multiplayer.partner;
+               const needsStoreUpdate = !currentPartner || 
+                                        currentPartner.lives !== (pData.lives ?? 3) || 
+                                        currentPartner.isDead !== (pData.isDead || false) ||
+                                        currentPartner.equippedWeapon !== (pData.equippedWeapon || "laser_basic");
+
+               if (needsStoreUpdate) {
+                  setMultiplayer({
+                    partner: {
+                       id: isMeHost ? data.guestId : data.hostId,
+                       name: isMeHost ? (data.guestName || "Guest") : (data.hostName || "Host"),
+                       avatar: isMeHost ? (data.guestAvatar || "👽") : (data.hostAvatar || "👨‍🚀"),
+                       x: pData.x || 0,
+                       y: pData.y || 0,
+                       lives: pData.lives ?? 3,
+                       isDead: pData.isDead || false,
+                       equippedWeapon: pData.equippedWeapon || "laser_basic"
+                    }
+                  });
+               }
 
                // Sync bullets from partner
                if (pData.bullets && s) {
@@ -119,7 +133,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
        if (!s || !s.rodando) return;
 
        const now = Date.now();
-       if (now - lastUpdate < 100) return; // Throttle to 10fps for Firestore
+       if (now - lastUpdate < 66) return; // Throttle to ~15fps for Firestore
        lastUpdate = now;
 
        const roomRef = doc(db, "rooms", multiplayer.sessionId!);
@@ -132,7 +146,9 @@ export default function GameCanvas({ active }: { active: boolean }) {
              [`${pKey}.lives`]: s.vidas,
              [`${pKey}.isDead`]: s.vidas <= 0,
              [`${pKey}.equippedWeapon`]: s.equipedWeapon,
-             [`${pKey}.bullets`]: (s.tiros || []).slice(-10).map((t: any) => ({ x: t.x, y: t.y, cor: t.cor }))
+             [`${pKey}.bullets`]: (s.tiros || []).slice(-10).map((t: any) => ({ x: t.x, y: t.y, cor: t.cor })),
+             updatedAt: serverTimestamp(),
+             [isHost ? 'hostWeapon' : 'guestWeapon']: s.equipedWeapon
           };
 
           if (isHost) {
@@ -239,6 +255,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
       floatingTexts: [] as any[],
       lastTimeBonusFrames: 0,
       pvpSpawnQueue: 0,
+      partnerPos: { x: window.innerWidth / 2, y: -100, targetX: window.innerWidth / 2, targetY: -100, weapon: "laser_basic" },
     };
     gameState.current = s;
 
@@ -344,11 +361,23 @@ export default function GameCanvas({ active }: { active: boolean }) {
       ctx.shadowBlur = 0;
     };
 
-    const desenharPartnerShip = (x: number, y: number, w: number, h: number, avatar: string) => {
+    const desenharPartnerShip = (x: number, y: number, w: number, h: number, weapon: string = "laser_basic") => {
         if (!ctx) return;
         // Partner ship starts with a different base glow
         ctx.shadowColor = "#00ffaa";
         ctx.shadowBlur = 15;
+
+        // Weapon Visuals for Partner
+        if (weapon === "triple_shot") {
+           ctx.fillStyle = "#00ffaa";
+           ctx.fillRect(x + w * 0.15, y + h * 0.4, 6, 12);
+           ctx.fillRect(x + w * 0.85 - 6, y + h * 0.4, 6, 12);
+        } else if (weapon === "plasma_cannon") {
+           ctx.fillStyle = "#c084fc";
+           ctx.beginPath();
+           ctx.arc(x + w * 0.5, y + h * 0.2, 12, 0, Math.PI * 2);
+           ctx.fill();
+        }
 
         // Simplified ship drawing or just use the same but with different color override?
         // To keep it distinctive, we'll draw it with a green/cyan theme
@@ -1347,11 +1376,16 @@ export default function GameCanvas({ active }: { active: boolean }) {
          }
       }
 
-      // Multiplayer Partner Rendering
+      // Multiplayer Partner Rendering & Smoothing
       if (multiplayer.isCoop && multiplayer.partner) {
          ctx.save();
          if (multiplayer.partner.isDead) ctx.globalAlpha = 0.3;
-         desenharPartnerShip(multiplayer.partner.x, multiplayer.partner.y, 64, 74, multiplayer.partner.avatar);
+         
+         // Smooth Interpolation
+         s.partnerPos.x += (s.partnerPos.targetX - s.partnerPos.x) * 0.15;
+         s.partnerPos.y += (s.partnerPos.targetY - s.partnerPos.y) * 0.15;
+
+         desenharPartnerShip(s.partnerPos.x, s.partnerPos.y, 64, 74, s.partnerPos.weapon);
          ctx.restore();
          desenharPartnerBullets();
 
