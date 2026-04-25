@@ -8,12 +8,23 @@ import ProfileScreen from '@/components/ProfileScreen';
 import ShopScreen from '@/components/ShopScreen';
 import LeaderboardScreen from '@/components/LeaderboardScreen';
 import GameOverScreen from '@/components/GameOverScreen';
+import LobbyScreen from '@/components/LobbyScreen';
+import MultiplayerHub from '@/components/MultiplayerHub';
 import AuthScreen from '@/components/AuthScreen';
 import GlobalHUD from '@/components/GlobalHUD';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
 export default function Home() {
-  const { screen, isProfileLoaded } = useGameStore();
+  const { screen } = useGameStore();
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  if (!mounted) {
+    return <div className="w-full h-screen bg-[#05020a]" />;
+  }
 
   return (
     <main className="w-full h-[100dvh] relative overflow-hidden flex flex-col">
@@ -27,6 +38,8 @@ export default function Home() {
           {screen === 'profile' && <ProfileScreen />}
           {screen === 'shop' && <ShopScreen />}
           {screen === 'leaderboard' && <LeaderboardScreen />}
+          {screen === 'multiplayer-hub' && <MultiplayerHub />}
+          {screen === 'lobby' && <LobbyScreen />}
           {screen === 'gameover' && <GameOverScreen />}
         </div>
       </div>

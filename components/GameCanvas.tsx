@@ -4,16 +4,17 @@ import { useEffect, useRef, useState } from "react";
 import { useGameStore } from "@/lib/store";
 import { SKINS_CONFIG } from "@/lib/skins";
 import { db } from "@/lib/firebase";
-import { doc, onSnapshot, updateDoc, getDoc } from "firebase/firestore";
+import { doc, onSnapshot, updateDoc } from "firebase/firestore";
 import { AnimatePresence, motion } from "motion/react";
-import { Zap, Shield, Coins, Skull, X } from "lucide-react";
+import { Zap, Shield, Coins } from "lucide-react";
 import Button from "./ui/Button";
 
 export default function GameCanvas({ active }: { active: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { 
-    profile, setCurrentStats, setScreen, gainCoins, isPaused, gameMode, setBossStats, 
-    phase, setPhase, gameStatus, setGameStatus, activeCards, addCard, multiplayer, setMultiplayer, updatePartnerPos 
+    profile, setCurrentStats, setScreen, gameMode, setBossStats, 
+    phase, setPhase, setGameStatus, activeCards, addCard, multiplayer, setMultiplayer, updatePartnerPos,
+    setGameTimer, isHost
   } = useGameStore();
 
   const [showVictoryModal, setShowVictoryModal] = useState(false);
@@ -24,65 +25,144 @@ export default function GameCanvas({ active }: { active: boolean }) {
     useEffect(() => {
       if (!multiplayer.sessionId || !profile.id) return;
 
-      const sessionRef = doc(db, "sessions", multiplayer.sessionId);
-      const unsub = onSnapshot(sessionRef, (snap) => {
+      const roomRef = doc(db, "rooms", multiplayer.sessionId);
+      const unsub = onSnapshot(roomRef, (snap) => {
          if (snap.exists()) {
             const data = snap.data();
-            const meK = data.p1?.id === profile.id ? "p1" : "p2";
-            const pK = meK === "p1" ? "p2" : "p1";
+            const isMeHost = data.hostId === profile.id;
+            const partnerKey = isMeHost ? "guestPos" : "hostPos";
             
-            const meData = data[meK];
-            const pData = data[pK];
-
+            const pData = data[partnerKey];
             const s = gameState.current;
-            if (s && meData && s.vidas <= 0 && !meData.isDead) {
-               s.vidas = 1;
-            }
 
             if (pData) {
-               updatePartnerPos(pData.x, pData.y);
+               updatePartnerPos(pData.x || 0, pData.y || 0);
                setMultiplayer({
                  partner: {
-                    id: pData.id || "aliado",
-                    name: pData.name || "Aliado",
-                    avatar: pData.avatar || "👨‍🚀",
+                    id: isMeHost ? data.guestId : data.hostId,
+                    name: isMeHost ? (data.guestName || "Guest") : (data.hostName || "Host"),
+                    avatar: isMeHost ? (data.guestAvatar || "👽") : (data.hostAvatar || "👨‍🚀"),
                     x: pData.x || 0,
                     y: pData.y || 0,
-                    lives: pData.lives || 1,
-                    isDead: pData.isDead || false
+                    lives: pData.lives ?? 3,
+                    isDead: pData.isDead || false,
+                    equippedWeapon: pData.equippedWeapon || "laser_basic"
                  }
                });
+
+               // Sync bullets from partner
+               if (pData.bullets && s) {
+                  s.partnerBullets = pData.bullets;
+               }
+
+               // PvP Queue processing
+               if (s && pData.pvpQueue && pData.pvpQueue > s.pvpSpawnQueue) {
+                  const diff = pData.pvpQueue - s.pvpSpawnQueue;
+                  for (let i = 0; i < diff; i++) {
+                     setTimeout(() => { if(s.rodando) criarMeteoro(); }, i * 300);
+                  }
+                  s.pvpSpawnQueue = pData.pvpQueue;
+               }
+            }
+
+            // If not host, sync enemies and boss from host
+            if (!isHost && s && data.enemies) {
+               s.meteoros = data.enemies.map((e: any) => ({
+                  ...e,
+                  cor: e.cor || "#ff4444",
+                  rotacao: e.rotacao || 0,
+                  largura: e.largura || 30,
+                  altura: e.altura || 30
+               }));
+            }
+
+            if (!isHost && s && data.boss) {
+               if (data.boss.active) {
+                  if (!s.boss) {
+                     s.boss = { ...data.boss };
+                     s.bossSpawned = true;
+                  } else {
+                     s.boss.x = data.boss.x;
+                     s.boss.y = data.boss.y;
+                     s.boss.hp = data.boss.hp;
+                     s.boss.maxHp = data.boss.maxHp;
+                  }
+                  setBossStats(s.boss.hp, s.boss.maxHp);
+               } else {
+                  s.boss = null;
+                  s.bossSpawned = false;
+               }
+            }
+
+            if (!isHost && (data.status === "gameOver" || data.status === "victory") && s && s.rodando) {
+               finalizarPartida(data.status === "victory");
             }
          }
       });
       return () => unsub();
-    }, [multiplayer.sessionId, profile.id]);
+    }, [multiplayer.sessionId, profile.id, isHost]);
 
-  // Update local pos to remote
+  // Update local pos to remote (Throttled)
   useEffect(() => {
     if (!multiplayer.sessionId || !profile.id || !active) return;
+    
+    let lastUpdate = 0;
     const interval = setInterval(async () => {
        const s = gameState.current;
        if (!s || !s.rodando) return;
-       const sessionRef = doc(db, "sessions", multiplayer.sessionId!);
+
+       const now = Date.now();
+       if (now - lastUpdate < 100) return; // Throttle to 10fps for Firestore
+       lastUpdate = now;
+
+       const roomRef = doc(db, "rooms", multiplayer.sessionId!);
+       const pKey = isHost ? "hostPos" : "guestPos";
+       
        try {
-         const snap = await getDoc(sessionRef);
-         if (snap.exists()) {
-            const data = snap.data();
-            const pKey = data.p1?.id === profile.id ? "p1" : "p2";
-            await updateDoc(sessionRef, {
-               [`${pKey}.x`]: s.jogador.x,
-               [`${pKey}.y`]: s.jogador.y,
-               [`${pKey}.lives`]: s.vidas,
-               [`${pKey}.isDead`]: s.vidas <= 0
-            });
-         }
+          const updates: any = {
+             [`${pKey}.x`]: s.jogador.x,
+             [`${pKey}.y`]: s.jogador.y,
+             [`${pKey}.lives`]: s.vidas,
+             [`${pKey}.isDead`]: s.vidas <= 0,
+             [`${pKey}.equippedWeapon`]: s.equipedWeapon,
+             [`${pKey}.bullets`]: (s.tiros || []).slice(-10).map((t: any) => ({ x: t.x, y: t.y, cor: t.cor }))
+          };
+
+          if (isHost) {
+             updates.enemies = (s.meteoros || []).map((m: any) => ({
+                id: m.id || Math.random().toString(36).substr(2, 9),
+                x: m.x,
+                y: m.y,
+                largura: m.largura,
+                altura: m.altura,
+                cor: m.cor,
+                rotacao: m.rotacao,
+                velocidadeY: m.velocidadeY,
+                velocidadeX: m.velocidadeX,
+                velocidadeRotacao: m.velocidadeRotacao
+             }));
+             if (s.boss) {
+                updates.boss = {
+                   active: true,
+                   x: s.boss.x,
+                   y: s.boss.y,
+                   hp: s.boss.hp,
+                   maxHp: s.boss.maxHp,
+                   largura: s.boss.largura,
+                   altura: s.boss.altura
+                };
+             } else {
+                updates.boss = { active: false };
+             }
+          }
+
+          await updateDoc(roomRef, updates);
        } catch (e) {
-         console.error("Multiplayer Sync Error", e);
+          console.error("Multiplayer Sync Error", e);
        }
-    }, 100);
+    }, 50);
     return () => clearInterval(interval);
-  }, [multiplayer.sessionId, profile.id, active]);
+  }, [multiplayer.sessionId, profile.id, active, isHost]);
 
   // To keep track of states inside the hook without triggering re-renders
   const gameState = useRef<any>({});
@@ -104,6 +184,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
     const shotSpeed = 11 + ((upg.velocidadeTiro || 1) - 1) * 1.2;
     const fireRateBase = Math.max(4, 18 - (upg.cadenciaTiro || 1) * 1.1); 
 
+    /* eslint-disable @typescript-eslint/no-explicit-any */
     const s = {
       pontuacao: 0,
       moedasColetadas: 0,
@@ -116,7 +197,9 @@ export default function GameCanvas({ active }: { active: boolean }) {
       MAX_FRAMES_ESCUDO: shieldFramesBase,
       estrelasFundo: [] as any[],
       tiros: [] as any[],
+      partnerBullets: [] as any[],
       meteoros: [] as any[],
+      aliens: [] as any[],
       powerups: [] as any[],
       particulas: [] as any[],
       velocidadeInimigoBase: 2.5,
@@ -133,18 +216,24 @@ export default function GameCanvas({ active }: { active: boolean }) {
       pontosAcumuladosTempo: 0,
       gameMode: gameMode,
       boss: null as any,
-      bossTimer: gameMode === "gold_rush" ? 45 * 60 : 30 * 60,
+      bossTimer: gameMode === "gold_rush" ? 45 : gameMode === "time_race" ? 15 : 30, // seconds
       bossSpawned: false,
       bossTiros: [] as any[],
-      canShoot: gameMode !== "extreme",
+      canShoot: gameMode !== "extreme" && gameMode !== "gold_rush",
       extremeTimer: 0,
       resurrectionItem: null as any,
+      equipedWeapon: profile.equippedWeapon || "laser_basic",
+      nextRoulette: 10,
+      baseHp: 100,
+      baseMaxHp: 100,
+      floatingTexts: [] as any[],
+      lastTimeBonusFrames: 0,
+      pvpSpawnQueue: 0,
     };
     gameState.current = s;
 
     // Apply active cards (buffs)
     const cardAttackBoost = activeCards.filter(c => c === 'ataque').length;
-    const cardLuckBoost = activeCards.filter(c => c === 'sorte').length;
     // Cadencia: 15% reduction per attack card
     const finalFireRate = fireRateBase * Math.pow(0.85, cardAttackBoost);
     s.intervaloTiro = Math.round(finalFireRate);
@@ -232,6 +321,54 @@ export default function GameCanvas({ active }: { active: boolean }) {
     const criarExplosao = (x: number, y: number, cor: string, quant = 18) => {
       somBeep(120, 0.2, 0.3); // expl
       for (let i = 0; i < quant; i++) s.particulas.push(new Particula(x, y, cor));
+    };
+
+    const desenharPartnerBullets = () => {
+      if (!ctx || !s.partnerBullets) return;
+      for (let t of s.partnerBullets) {
+        ctx.shadowColor = t.cor || "#00ffaa";
+        ctx.shadowBlur = 15;
+        ctx.fillStyle = t.cor || "#00ffaa";
+        ctx.fillRect(t.x, t.y, 8, 22);
+      }
+      ctx.shadowBlur = 0;
+    };
+
+    const desenharPartnerShip = (x: number, y: number, w: number, h: number, avatar: string) => {
+        if (!ctx) return;
+        // Partner ship starts with a different base glow
+        ctx.shadowColor = "#00ffaa";
+        ctx.shadowBlur = 15;
+
+        // Simplified ship drawing or just use the same but with different color override?
+        // To keep it distinctive, we'll draw it with a green/cyan theme
+        const mainColor = "#00ffaa";
+        const subColor = "#004422";
+
+        const g = ctx.createLinearGradient(x, y, x, y + h);
+        g.addColorStop(0, mainColor);
+        g.addColorStop(1, subColor);
+
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(x + w * 0.5, y + h * 0.1);
+        ctx.lineTo(x + w * 0.8, y + h * 0.7);
+        ctx.lineTo(x + w * 0.5, y + h * 0.6);
+        ctx.lineTo(x + w * 0.2, y + h * 0.7);
+        ctx.closePath();
+        ctx.fill();
+
+        // Cockpit
+        ctx.fillStyle = "rgba(255,255,255,0.9)";
+        ctx.beginPath();
+        ctx.moveTo(x + w * 0.5, y + h * 0.25);
+        ctx.lineTo(x + w * 0.6, y + h * 0.5);
+        ctx.lineTo(x + w * 0.5, y + h * 0.55);
+        ctx.lineTo(x + w * 0.4, y + h * 0.5);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.shadowBlur = 0;
     };
 
     const desenharNave = (x: number, y: number, w: number, h: number) => {
@@ -464,6 +601,8 @@ export default function GameCanvas({ active }: { active: boolean }) {
 
     const criarMeteoro = () => {
       let t = Math.random() * 35 + 20;
+      let isTimeCrystal = s.gameMode === "time_race" && Math.random() < 0.2;
+
       s.meteoros.push({
         x: Math.random() * (canvas.width - t),
         y: -t,
@@ -471,11 +610,25 @@ export default function GameCanvas({ active }: { active: boolean }) {
         altura: t,
         velocidadeY: s.velocidadeInimigoBase + s.nivel * 0.5,
         velocidadeX: (Math.random() - 0.5) * 0.8,
-        cor: `hsl(${Math.random() * 20 + 340},70%,50%)`,
+        cor: isTimeCrystal ? "#00ffff" : `hsl(${Math.random() * 20 + 340},70%,50%)`,
         rotacao: Math.random() * Math.PI * 2,
         velocidadeRotacao: (Math.random() - 0.5) * 0.05,
         vida: 1 + Math.floor(s.nivel / 3),
+        isCrystal: isTimeCrystal
       });
+    };
+
+    const criarAlien = () => {
+       s.aliens.push({
+          x: Math.random() * (canvas.width - 50),
+          y: -60,
+          largura: 50,
+          altura: 40,
+          vx: (Math.random() - 0.5) * 4,
+          vy: 1.5,
+          hp: 2,
+          lastShot: 0
+       });
     };
 
     const desenharMeteoros = () => {
@@ -483,29 +636,73 @@ export default function GameCanvas({ active }: { active: boolean }) {
         ctx.save();
         ctx.translate(m.x + m.largura / 2, m.y + m.altura / 2);
         ctx.rotate(m.rotacao);
-        ctx.shadowColor = "#ff4444";
-        ctx.shadowBlur = 15;
-        const g = ctx.createRadialGradient(-5, -5, 0, 0, 0, m.largura / 2);
-        g.addColorStop(0, "#ff6644");
-        g.addColorStop(1, "#992222");
-        ctx.fillStyle = g;
-        ctx.fillRect(-m.largura / 2, -m.altura / 2, m.largura, m.altura);
+        
+        if (m.isCrystal) {
+           ctx.shadowColor = "#00ffff";
+           ctx.shadowBlur = 15;
+           ctx.fillStyle = "#00ffff";
+           ctx.beginPath();
+           ctx.moveTo(0, -m.altura/2);
+           ctx.lineTo(m.largura/2, 0);
+           ctx.lineTo(0, m.altura/2);
+           ctx.lineTo(-m.largura/2, 0);
+           ctx.closePath();
+           ctx.fill();
+        } else {
+          ctx.shadowColor = "#ff4444";
+          ctx.shadowBlur = 15;
+          const g = ctx.createRadialGradient(-5, -5, 0, 0, 0, m.largura / 2);
+          g.addColorStop(0, "#ff6644");
+          g.addColorStop(1, "#992222");
+          ctx.fillStyle = g;
+          ctx.fillRect(-m.largura / 2, -m.altura / 2, m.largura, m.altura);
+        }
         ctx.restore();
       }
       ctx.shadowBlur = 0;
     };
 
     const atirar = () => {
+      const weapon = s.equipedWeapon;
       somBeep(800, 0.05, 0.2);
-      s.tiros.push({
-        x: s.jogador.x + s.jogador.largura * 0.5 - 3,
-        y: s.jogador.y,
-        largura: 8,
-        altura: 22,
-        velocidade: shotSpeed,
-        cor: s.escudoAtivo ? "#00d2ff" : "#ffd700",
-        dano: 1,
-      });
+
+      if (weapon === "laser_basic") {
+        s.tiros.push({
+          x: s.jogador.x + s.jogador.largura * 0.5 - 3,
+          y: s.jogador.y,
+          largura: 8,
+          altura: 22,
+          velocidade: shotSpeed,
+          vx: 0,
+          cor: "#ffd700",
+          dano: 1,
+        });
+      } else if (weapon === "triple_shot") {
+        for (let i = -1; i <= 1; i++) {
+           s.tiros.push({
+             x: s.jogador.x + s.jogador.largura * 0.5 - 3,
+             y: s.jogador.y,
+             largura: 6,
+             altura: 18,
+             velocidade: shotSpeed * 0.9,
+             vx: i * 2,
+             cor: "#00ffaa",
+             dano: 0.8,
+           });
+        }
+      } else if (weapon === "plasma_cannon") {
+        s.tiros.push({
+          x: s.jogador.x + s.jogador.largura * 0.5 - 45,
+          y: s.jogador.y - 10,
+          largura: 90,
+          altura: 90,
+          velocidade: shotSpeed * 0.55,
+          vx: 0,
+          cor: "#c084fc",
+          dano: 4,
+          isPlasma: true
+        });
+      }
     };
 
     const criarTiroBoss = (x: number, y: number) => {
@@ -553,11 +750,19 @@ export default function GameCanvas({ active }: { active: boolean }) {
     };
 
     const finalizarPartida = (vitoria = false) => {
-      if (!s.rodando) return;
+      const state = gameState.current;
+      if (!state.rodando) return;
       
+      // Update Firestore if multiplayer to sync end
+      if (multiplayer.sessionId && isHost) {
+         updateDoc(doc(db, "rooms", multiplayer.sessionId), {
+            status: vitoria ? 'victory' : 'gameOver'
+         });
+      }
+
       if (vitoria) {
          setGameStatus("victory");
-         s.rodando = false;
+         state.rodando = false;
          // Prepare cards
          const options = [
            { id: 'ataque', nome: 'Carta de Ataque', desc: 'Aumenta a cadência de tiro em 15%' },
@@ -568,26 +773,42 @@ export default function GameCanvas({ active }: { active: boolean }) {
          setShowVictoryModal(true);
          somBeep(1000, 1.0, 0.5);
       } else {
-         s.rodando = false;
+         state.rodando = false;
          setGameStatus("gameover");
          somBeep(150, 1.0, 0.4); // Game over
       }
       
-      let finalCoins = s.moedasColetadas;
+      let finalCoins = state.moedasColetadas;
       if (activeCards.includes('sorte')) finalCoins *= 2;
+
+      console.log("💰 TENTANDO SALVAR MOEDAS. Valor capturado:", finalCoins);
       
       setCurrentStats({
-        score: s.pontuacao,
+        score: state.pontuacao,
         coins: finalCoins,
-        level: s.nivel,
+        level: state.nivel,
       });
 
-      // Additional tracking update
-      useGameStore.getState().updateProfile({
-        coins: profile.coins + finalCoins,
-        enemiesDestroyed:
-          profile.enemiesDestroyed +
-          (s.pontuacao > 0 ? Math.floor(s.pontuacao / 10) : 0),
+      // Calculate mastery unlocks
+      const newUnlocks: string[] = [];
+      SKINS_CONFIG.forEach((skin) => {
+        if (
+          skin.isMastery &&
+          skin.masteryPoints &&
+          state.pontuacao >= skin.masteryPoints &&
+          !profile.unlockedSkins.includes(skin.id)
+        ) {
+          newUnlocks.push(skin.id);
+        }
+      });
+
+      // Saving match results using increment (v4.0 fix)
+      useGameStore.getState().setSessionUnlocks(newUnlocks);
+      useGameStore.getState().saveMatchResults({
+        coins: finalCoins,
+        score: state.pontuacao,
+        enemies: state.pontuacao > 0 ? Math.floor(state.pontuacao / 10) : 0,
+        newUnlocks: newUnlocks
       });
 
       setBossStats(0, 0); // Clear boss stats on end
@@ -601,9 +822,12 @@ export default function GameCanvas({ active }: { active: boolean }) {
       s.moedasColetadas = 0;
       s.vidas = maxLives;
       s.tiros = [];
+      s.partnerBullets = [];
       s.meteoros = [];
+      s.aliens = [];
       s.powerups = [];
       s.particulas = [];
+      s.floatingTexts = [];
       s.contadorFrames = 0;
       s.escudoAtivo = activeCards.includes('defesa');
       s.framesEscudo = s.escudoAtivo ? s.MAX_FRAMES_ESCUDO : 0;
@@ -611,6 +835,10 @@ export default function GameCanvas({ active }: { active: boolean }) {
       s.resurrectionItem = null;
       s.lastPointTime = 0;
       s.pontosAcumuladosTempo = 0;
+      s.equipedWeapon = profile.equippedWeapon || "laser_basic";
+      s.baseHp = 100;
+      s.nextRoulette = 10;
+      s.pvpSpawnQueue = 0;
       setCurrentStats({ score: 0, coins: 0, level: 1 });
       setGameStatus("playing");
       s.velocidadeInimigoBase = 2.5 + (phase - 1) * 0.5;
@@ -618,7 +846,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
       s.chanceSpawnInimigo = 0.02 + (phase - 1) * 0.01;
       s.jogador.x = canvas.width / 2 - 32;
       s.boss = null;
-      s.bossTimer = gameMode === "gold_rush" ? 45 * 60 : 30 * 60;
+      s.bossTimer = gameMode === "gold_rush" ? 45 : gameMode === "time_race" ? 15 : 30; // seconds
       s.bossSpawned = false;
       s.bossTiros = [];
       setBossStats(0, 0);
@@ -636,6 +864,77 @@ export default function GameCanvas({ active }: { active: boolean }) {
 
     const desenharCena = () => {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      if (s.gameMode === "fleet_defense") {
+         // Mother Ship Rendering
+         ctx.save();
+         const baseY = canvas.height - 40;
+
+         // Drawing a more "ship-like" base
+         const gBase = ctx.createLinearGradient(0, baseY, 0, canvas.height);
+         gBase.addColorStop(0, "#2d2d44");
+         gBase.addColorStop(0.5, "#1a1a2e");
+         gBase.addColorStop(1, "#0f0f1a");
+         
+         ctx.fillStyle = gBase;
+         ctx.beginPath();
+         ctx.moveTo(0, canvas.height);
+         ctx.lineTo(0, baseY + 20);
+         ctx.quadraticCurveTo(canvas.width / 2, baseY - 10, canvas.width, baseY + 20);
+         ctx.lineTo(canvas.width, canvas.height);
+         ctx.fill();
+
+         // Metallic details
+         ctx.strokeStyle = "#444466";
+         ctx.lineWidth = 1;
+         for (let x = 0; x < canvas.width; x += 40) {
+            ctx.beginPath();
+            ctx.moveTo(x, baseY + 15);
+            ctx.lineTo(x, canvas.height);
+            ctx.stroke();
+         }
+
+         // Base HP Bar (Enhanced)
+         const barW = canvas.width * 0.8;
+         const barH = 10;
+         const barX = (canvas.width - barW) / 2;
+         const barY = canvas.height - 15;
+
+         ctx.fillStyle = "rgba(0,0,0,0.5)";
+         ctx.fillRect(barX, barY, barW, barH);
+         
+         const hpPercent = s.baseHp / s.baseMaxHp;
+         const hpColor = hpPercent > 0.5 ? "#00d2ff" : hpPercent > 0.25 ? "#facc15" : "#ff4444";
+         
+         ctx.fillStyle = hpColor;
+         ctx.shadowBlur = 10;
+         ctx.shadowColor = hpColor;
+         ctx.fillRect(barX, barY, barW * hpPercent, barH);
+         ctx.shadowBlur = 0;
+
+         ctx.strokeStyle = "#fff";
+         ctx.lineWidth = 1;
+         ctx.strokeRect(barX, barY, barW, barH);
+
+         // Base Shield Bubble
+         if (s.escudoAtivo) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.ellipse(canvas.width / 2, canvas.height, canvas.width * 0.7, 100, 0, 0, Math.PI * 2);
+            ctx.strokeStyle = "#00d2ff";
+            ctx.lineWidth = 3;
+            ctx.shadowBlur = 20;
+            ctx.shadowColor = "#00d2ff";
+            ctx.globalAlpha = 0.3 + Math.sin(s.contadorFrames * 0.05) * 0.1;
+            ctx.stroke();
+            
+            ctx.fillStyle = "rgba(0, 210, 255, 0.1)";
+            ctx.fill();
+            ctx.restore();
+         }
+
+         ctx.restore();
+      }
       for (let e of s.estrelasFundo) {
         ctx.fillStyle = `rgba(255,255,255,${e.brilho})`;
         ctx.shadowColor = "#fff";
@@ -727,26 +1026,42 @@ export default function GameCanvas({ active }: { active: boolean }) {
       ctx.globalAlpha = 1.0;
 
       for (let i = s.tiros.length - 1; i >= 0; i--) {
-        let t = s.tiros[i];
+        const t = s.tiros[i];
         t.y -= t.velocidade;
+        t.x += (t.vx || 0);
+
         ctx.shadowColor = t.cor;
-        ctx.shadowBlur = 15;
-        const g = ctx.createLinearGradient(
-          t.x,
-          t.y,
-          t.x + t.largura,
-          t.y + t.altura,
-        );
-        g.addColorStop(0, t.cor);
-        g.addColorStop(1, "#fff");
-        ctx.fillStyle = g;
-        ctx.fillRect(t.x, t.y, t.largura, t.altura);
-        if (t.y < 0) s.tiros.splice(i, 1);
+        ctx.shadowBlur = t.isPlasma ? 30 : 15;
+        
+        if (t.isPlasma) {
+           ctx.fillStyle = t.cor;
+           ctx.beginPath();
+           ctx.arc(t.x + t.largura/2, t.y + t.altura/2, t.largura/2, 0, Math.PI * 2);
+           ctx.fill();
+           // draw plasma core
+           ctx.fillStyle = "#fff";
+           ctx.beginPath();
+           ctx.arc(t.x + t.largura/2, t.y + t.altura/2, t.largura/4, 0, Math.PI * 2);
+           ctx.fill();
+        } else {
+           const g = ctx.createLinearGradient(
+            t.x,
+            t.y,
+            t.x + t.largura,
+            t.y + t.altura,
+           );
+           g.addColorStop(0, t.cor);
+           g.addColorStop(1, "#fff");
+           ctx.fillStyle = g;
+           ctx.fillRect(t.x, t.y, t.largura, t.altura);
+        }
+        
+        if (t.y < -100) s.tiros.splice(i, 1);
       }
       ctx.shadowBlur = 0;
 
       for (let i = s.powerups.length - 1; i >= 0; i--) {
-        let p = s.powerups[i];
+        const p = s.powerups[i];
         p.y += p.velocidadeY;
         if (detectarColisao(s.jogador, p)) {
           if (p.tipo === "vida") {
@@ -772,11 +1087,18 @@ export default function GameCanvas({ active }: { active: boolean }) {
       }
       desenharPowerups();
 
+      // Process enemies movement only if Host or Solo
+      if (!multiplayer.isCoop || isHost) {
+        for (let i = s.meteoros.length - 1; i >= 0; i--) {
+          const m = s.meteoros[i];
+          m.y += m.velocidadeY;
+          m.x += m.velocidadeX;
+          m.rotacao += m.velocidadeRotacao;
+        }
+      }
+
       for (let i = s.meteoros.length - 1; i >= 0; i--) {
-        let m = s.meteoros[i];
-        m.y += m.velocidadeY;
-        m.x += m.velocidadeX;
-        m.rotacao += m.velocidadeRotacao;
+        const m = s.meteoros[i];
         if (detectarColisao(s.jogador, m)) {
           somBeep(200, 0.15, 0.25); // dano
           criarExplosao(m.x + m.largura / 2, m.y + m.altura / 2, "#ff4444");
@@ -788,32 +1110,134 @@ export default function GameCanvas({ active }: { active: boolean }) {
               return;
             }
           }
+          if (m.isCrystal) {
+             s.bossTimer += 3;
+             s.lastTimeBonusFrames = 20;
+             somBeep(1500, 0.1, 0.3);
+             s.floatingTexts.push({
+               x: m.x + m.largura / 2,
+               y: m.y,
+               texto: "+3s",
+               cor: "#00ffff",
+               vida: 1.0
+             });
+          }
           continue;
         }
         if (m.y > canvas.height) {
+          if (s.gameMode === "fleet_defense") {
+             if (!s.escudoAtivo) {
+                s.baseHp -= 5;
+                if (s.baseHp <= 0) finalizarPartida();
+             } else {
+                somBeep(800, 0.05, 0.1);
+                criarExplosao(m.x, canvas.height - 30, "#00d2ff", 10);
+             }
+          }
           s.meteoros.splice(i, 1);
         }
       }
       desenharMeteoros();
+
+      // Aliens Logic (Invasion)
+      if (s.gameMode === "invasion") {
+         if (Math.random() < 0.01 + s.nivel * 0.002) criarAlien();
+         
+         for (let i = s.aliens.length - 1; i >= 0; i--) {
+            const a = s.aliens[i];
+            a.x += a.vx;
+            a.y += a.vy;
+            if (a.x <= 0 || a.x + a.largura >= canvas.width) a.vx *= -1;
+
+            // Draw Alien
+            ctx.fillStyle = "#ff00ff";
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = "#ff00ff";
+            ctx.fillRect(a.x, a.y, a.largura, a.altura);
+            ctx.fillStyle = "#fff";
+            ctx.fillRect(a.x + 10, a.y + 10, 5, 5);
+            ctx.fillRect(a.x + 35, a.y + 10, 5, 5);
+
+            if (detectarColisao(s.jogador, a)) {
+               s.aliens.splice(i, 1);
+               if (!s.escudoAtivo) s.vidas--;
+               if (s.vidas <= 0) finalizarPartida();
+               continue;
+            }
+
+            if (s.contadorFrames % 90 === 0) {
+               criarTiroBoss(a.x + a.largura/2, a.y + a.altura);
+            }
+
+            if (a.y > canvas.height) {
+               if (s.gameMode === "fleet_defense") {
+                  if (!s.escudoAtivo) {
+                     s.baseHp -= 10;
+                  } else {
+                     somBeep(800, 0.05, 0.1);
+                     criarExplosao(a.x, canvas.height - 30, "#00d2ff", 10);
+                  }
+               }
+               s.aliens.splice(i, 1);
+            }
+         }
+      }
 
       for (let i = s.particulas.length - 1; i >= 0; i--) {
         s.particulas[i].atualizar();
         s.particulas[i].desenhar();
         if (s.particulas[i].vida <= 0) s.particulas.splice(i, 1);
       }
+
+      // Drawing Floating Texts
+      for (let i = s.floatingTexts.length - 1; i >= 0; i--) {
+         const ft = s.floatingTexts[i];
+         ft.y -= 1.5;
+         ft.vida -= 0.02;
+         ctx.save();
+         ctx.globalAlpha = ft.vida;
+         ctx.font = "bold 20px 'JetBrains Mono', monospace";
+         ctx.fillStyle = ft.cor || "#fff";
+         ctx.shadowColor = "#000";
+         ctx.shadowBlur = 4;
+         ctx.textAlign = "center";
+         ctx.fillText(ft.texto, ft.x, ft.y);
+         ctx.restore();
+         if (ft.vida <= 0) s.floatingTexts.splice(i, 1);
+      }
       for (let i = s.meteoros.length - 1; i >= 0; i--) {
         for (let j = s.tiros.length - 1; j >= 0; j--) {
           if (detectarColisao(s.meteoros[i], s.tiros[j])) {
             s.meteoros[i].vida -= s.tiros[j].dano;
-            s.tiros.splice(j, 1);
+            if (!s.tiros[j].isPlasma) s.tiros.splice(j, 1);
             if (s.meteoros[i].vida <= 0) {
+              if (s.meteoros[i].isCrystal) {
+                 s.bossTimer += 3;
+                 s.lastTimeBonusFrames = 20; 
+                 somBeep(1500, 0.1, 0.3);
+                 s.floatingTexts.push({
+                   x: s.meteoros[i].x + s.meteoros[i].largura / 2,
+                   y: s.meteoros[i].y,
+                   texto: "+3s",
+                   cor: "#00ffff",
+                   vida: 1.0
+                 });
+                 // Make timer flash green effect (handled in HUD usually, but we can do a local flash if we want)
+              }
               criarExplosao(
                 s.meteoros[i].x + s.meteoros[i].largura / 2,
                 s.meteoros[i].y + s.meteoros[i].altura / 2,
-                "#ffaa00",
+                s.meteoros[i].isCrystal ? "#00ffff" : "#ffaa00",
               );
               s.meteoros.splice(i, 1);
               adicionarPontos(10);
+
+              if (s.gameMode === "pvp_duel" && multiplayer.sessionId) {
+                  // Incrementar fila de spawn do oponente
+                  updateDoc(doc(db, "rooms", multiplayer.sessionId), {
+                     [`${isHost ? 'guestPos' : 'hostPos'}.pvpQueue`]: increment(1)
+                  });
+              }
               if (Math.random() < 0.1) {
                 somBeep(2000, 0.05, 0.2); // high blip for coin
                 adicionarMoedas(1); // Small chance to drop coin on kill
@@ -848,7 +1272,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
       // Boss Logic
       if (s.gameMode === "boss") {
         if (!s.bossSpawned) {
-          s.bossTimer--;
+          setGameTimer(Math.max(0, Math.ceil(s.bossTimer)));
           if (s.bossTimer <= 0) {
             s.bossSpawned = true;
             const bossLife = 5000 + (phase - 1) * 2000;
@@ -897,13 +1321,13 @@ export default function GameCanvas({ active }: { active: boolean }) {
           ctx.restore();
 
           // Sync Boss Stats
-          setBossStats(s.boss.hp, s.boss.maxHp);
+          setBossStats(Math.max(0, s.boss.hp), s.boss.maxHp);
         }
       }
 
       // Gold Rush Timer
       if (s.gameMode === "gold_rush") {
-         s.bossTimer--;
+         setGameTimer(Math.max(0, Math.ceil(s.bossTimer)));
          if (s.bossTimer <= 0) {
             finalizarPartida(true);
             return;
@@ -914,11 +1338,12 @@ export default function GameCanvas({ active }: { active: boolean }) {
       if (multiplayer.isCoop && multiplayer.partner) {
          ctx.save();
          if (multiplayer.partner.isDead) ctx.globalAlpha = 0.3;
-         desenharNave(multiplayer.partner.x, multiplayer.partner.y, 64, 74);
+         desenharPartnerShip(multiplayer.partner.x, multiplayer.partner.y, 64, 74, multiplayer.partner.avatar);
          ctx.restore();
+         desenharPartnerBullets();
 
-         // Resurrection Item logic
-         if (multiplayer.partner.isDead && !s.resurrectionItem && s.contadorFrames % 200 === 0) {
+         // Resurrection Item logic (Host priority)
+         if (isHost && multiplayer.partner.isDead && !s.resurrectionItem && s.contadorFrames % 200 === 0) {
             s.resurrectionItem = {
                x: Math.random() * (canvas.width - 40),
                y: -50,
@@ -933,26 +1358,29 @@ export default function GameCanvas({ active }: { active: boolean }) {
          ctx.font = "30px sans-serif";
          ctx.fillText("❤️", s.resurrectionItem.x, s.resurrectionItem.y);
          if (detectarColisao(s.jogador, s.resurrectionItem)) {
-            // Revive partner logic: tell session
+            // Revive mechanism (Sync via rooms)
             if (multiplayer.sessionId) {
-               getDoc(doc(db, "sessions", multiplayer.sessionId)).then(snap => {
-                  if (snap.exists()) {
-                     const data = snap.data();
-                     const pK = data.p1?.id === profile.id ? "p2" : "p1";
-                     updateDoc(doc(db, "sessions", multiplayer.sessionId!), {
-                        [`${pK}.isDead`]: false,
-                        [`${pK}.lives`]: 1
-                     });
-                  }
-               });
+              updateDoc(doc(db, "rooms", multiplayer.sessionId), {
+                 "guestPos.isDead": false,
+                 "guestPos.lives": 1,
+                 "hostPos.isDead": false,
+                 "hostPos.lives": 1,
+              });
             }
             s.resurrectionItem = null;
          }
       }
 
-      // Boss Tiros
+      // Boss Tiros (Processed by Host, rendered by both)
+      if (!multiplayer.isCoop || isHost) {
+        for (let i = s.bossTiros.length - 1; i >= 0; i--) {
+          const t = s.bossTiros[i];
+          t.y += t.velocidade;
+        }
+      }
+
       for (let i = s.bossTiros.length - 1; i >= 0; i--) {
-        let t = s.bossTiros[i];
+        const t = s.bossTiros[i];
         t.y += t.velocidade;
         ctx.fillStyle = t.cor;
         ctx.shadowBlur = 15;
@@ -972,13 +1400,31 @@ export default function GameCanvas({ active }: { active: boolean }) {
         if (t.y > canvas.height) s.bossTiros.splice(i, 1);
       }
 
+      // Collisions Tiros vs Aliens
+      if (s.gameMode === "invasion") {
+         for (let i = s.aliens.length - 1; i >= 0; i--) {
+            for (let j = s.tiros.length - 1; j >= 0; j--) {
+               if (detectarColisao(s.aliens[i], s.tiros[j])) {
+                  s.aliens[i].hp -= s.tiros[j].dano;
+                  if (!s.tiros[j].isPlasma) s.tiros.splice(j, 1);
+                  if (s.aliens[i].hp <= 0) {
+                     criarExplosao(s.aliens[i].x + s.aliens[i].largura/2, s.aliens[i].y + s.aliens[i].altura/2, "#ff00ff", 20);
+                     s.aliens.splice(i, 1);
+                     adicionarPontos(25);
+                  }
+                  break;
+               }
+            }
+         }
+      }
+
       // Collisions Tiros vs Boss
       if (s.boss) {
         for (let i = s.tiros.length - 1; i >= 0; i--) {
            if (detectarColisao(s.boss, s.tiros[i])) {
               s.boss.hp -= s.tiros[i].dano * 15; // Buffing damage to boss for better rhythm
-              s.tiros.splice(i, 1);
-              if (s.boss.hp <= 0) {
+              if (!s.tiros[i].isPlasma) s.tiros.splice(i, 1);
+              if (s.boss.hp <= 0 && (!multiplayer.sessionId || isHost)) {
                  criarExplosao(s.boss.x + s.boss.largura * 0.5, s.boss.y + s.boss.altura * 0.5, "#ff0000", 50);
                  finalizarPartida(true);
                  return;
@@ -1003,13 +1449,50 @@ export default function GameCanvas({ active }: { active: boolean }) {
       
       // Stop meteor spawns if boss is active or Gold Rush
       if (!s.bossSpawned && s.gameMode !== "gold_rush") {
-          if (Math.random() < s.chanceSpawnInimigo + s.nivel * 0.003)
-            criarMeteoro();
+          // Authority Spawning
+          if (!multiplayer.isCoop || isHost) {
+            if (Math.random() < s.chanceSpawnInimigo + s.nivel * 0.003)
+              criarMeteoro();
+          }
       }
       
       if (Math.random() < 0.004 || s.gameMode === "gold_rush") {
          if (s.gameMode === "gold_rush" && Math.random() < 0.05) criarPowerup();
          else if (s.gameMode !== "gold_rush") criarPowerup();
+      }
+
+      // HUD Canvas Timers (Time Race & Chaos Roulette)
+      if (s.gameMode === "time_race" || s.gameMode === "chaos_roulette") {
+         ctx.save();
+         ctx.font = "bold 14px 'JetBrains Mono', monospace";
+         ctx.textAlign = "center";
+         ctx.shadowColor = "#000";
+         ctx.shadowBlur = 4;
+         ctx.lineWidth = 3;
+         ctx.strokeStyle = "#000";
+
+          if (s.gameMode === "time_race") {
+            const timeText = `🚀 RESGATE EM: ${Math.max(0, Math.ceil(s.bossTimer))}s`;
+            if (s.lastTimeBonusFrames > 0) {
+               ctx.fillStyle = "#00ffaa";
+               ctx.shadowColor = "#00ffaa";
+               ctx.shadowBlur = 15;
+               s.lastTimeBonusFrames--;
+            } else {
+               ctx.fillStyle = s.bossTimer < 5 ? "#ff4444" : "#00ffff";
+            }
+            ctx.strokeText(timeText, canvas.width / 2, 30);
+            ctx.fillText(timeText, canvas.width / 2, 30);
+            ctx.shadowBlur = 0;
+         }
+
+         if (s.gameMode === "chaos_roulette") {
+            const chaosText = `⚡ TROCA EM: ${Math.max(0, Math.ceil(s.nextRoulette))}s`;
+            ctx.fillStyle = "#facc15";
+            ctx.strokeText(chaosText, canvas.width / 2, canvas.height - 100);
+            ctx.fillText(chaosText, canvas.width / 2, canvas.height - 100);
+         }
+         ctx.restore();
       }
     };
 
@@ -1059,6 +1542,26 @@ export default function GameCanvas({ active }: { active: boolean }) {
         while (s.pontosAcumuladosTempo >= 1000) {
           adicionarPontos(1);
           s.pontosAcumuladosTempo -= 1000;
+        }
+
+        // Update Timers using dt (seconds)
+        if ((s.gameMode === "boss" && !s.bossSpawned) || s.gameMode === "gold_rush" || s.gameMode === "time_race") {
+           s.bossTimer -= dt / 1000;
+           if (s.gameMode === "time_race" && s.bossTimer <= 0) {
+              finalizarPartida(true);
+              return;
+           }
+        }
+        
+        // Chaos Roulette Logic
+        if (s.gameMode === "chaos_roulette") {
+           s.nextRoulette -= dt / 1000;
+           if (s.nextRoulette <= 0) {
+              const ws = ["laser_basic", "triple_shot", "plasma_cannon"];
+              s.equipedWeapon = ws[Math.floor(Math.random() * ws.length)];
+              s.nextRoulette = 10;
+              somBeep(600, 0.2, 0.3);
+           }
         }
 
         desenharCena();

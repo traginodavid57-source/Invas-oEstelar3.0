@@ -18,8 +18,7 @@ import { db } from "@/lib/firebase";
 import { SKINS_CONFIG } from "@/lib/skins";
 
 export default function GameOverScreen() {
-  const { setScreen, currentScore, profile, updateProfile } = useGameStore();
-  const [newUnlocks, setNewUnlocks] = useState<string[]>([]);
+  const { setScreen, currentScore, profile, updateProfile, sessionUnlocks } = useGameStore();
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const isNewRecord = currentScore > profile.highScore;
@@ -62,37 +61,9 @@ export default function GameOverScreen() {
     }
   };
 
+  const unlockedNames = SKINS_CONFIG.filter(s => sessionUnlocks.includes(s.id)).map(s => s.name);
+
   useEffect(() => {
-    // Check for unlocks using SKINS_CONFIG mastery skins
-    const unlocks: string[] = [];
-    const newUnlockedList = [...profile.unlockedSkins];
-
-    SKINS_CONFIG.forEach((skin) => {
-      if (
-        skin.isMastery &&
-        skin.masteryPoints &&
-        currentScore >= skin.masteryPoints &&
-        !profile.unlockedSkins.includes(skin.id)
-      ) {
-        unlocks.push(skin.name);
-        newUnlockedList.push(skin.id);
-      }
-    });
-
-    if (unlocks.length > 0) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setNewUnlocks(unlocks);
-    }
-
-    // Update profile
-    const updates: any = {
-      totalGames: profile.totalGames + 1,
-    };
-    if (isNewRecord) updates.highScore = currentScore;
-    if (unlocks.length > 0) updates.unlockedSkins = newUnlockedList;
-
-    updateProfile(updates);
-
     // Save to global leaderboard automatically via profile name
     saveToLeaderboard();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -135,7 +106,7 @@ export default function GameOverScreen() {
         </div>
 
         <AnimatePresence>
-          {newUnlocks.length > 0 && (
+          {unlockedNames.length > 0 && (
             <motion.div
               initial={{ height: 0, opacity: 0 }}
               animate={{ height: "auto", opacity: 1 }}
@@ -146,7 +117,7 @@ export default function GameOverScreen() {
                 Recompensa Desbloqueada!
               </span>
               <span className="text-sm text-white font-bold">
-                {newUnlocks.join(", ")}
+                {unlockedNames.join(", ")}
               </span>
             </motion.div>
           )}

@@ -3,7 +3,7 @@
 import { useGameStore } from "@/lib/store";
 import Button from "@/components/ui/Button";
 import { motion } from "motion/react";
-import { Play, Trophy, ShoppingCart, User, Settings, Shield, Zap, X, Users, Coins, Skull, Heart, Send, Copy, Check, UserPlus, Gift, Trash2 } from "lucide-react";
+import { Play, Trophy, ShoppingCart, User, Shield, Zap, X, Users, Coins, Skull, Send, Copy, Check, UserPlus, Gift, Trash2 } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { useEffect, useState } from "react";
 import { collection, query, orderBy, limit, getDocs, onSnapshot, doc, getDoc, setDoc, addDoc, where } from "firebase/firestore";
@@ -11,7 +11,10 @@ import { db } from "@/lib/firebase";
 import { sendFriendRequest, sendGameInvite, removeFriend } from "@/lib/social-actions";
 
 export default function MenuScreen() {
-  const { setScreen, profile, setGameMode, setPhase, setGameStatus, setMultiplayer, transferCoins } = useGameStore();
+  const { 
+    setScreen, profile, setGameMode, setPhase, setGameStatus, setMultiplayer, 
+    setIsRewardsModalOpen, setRewardsTab
+  } = useGameStore();
   const [isModuleModalOpen, setIsModuleModalOpen] = useState(false);
   const [isSocialModalOpen, setIsSocialModalOpen] = useState(false);
   const [isModeChoiceOpen, setIsModeChoiceOpen] = useState<string | null>(null);
@@ -178,6 +181,27 @@ export default function MenuScreen() {
           Módulos de Combate
         </Button>
 
+        <Button 
+          variant="secondary" 
+          onClick={() => {
+            setRewardsTab("checkin");
+            setIsRewardsModalOpen(true);
+          }}
+          className="py-4 border-yellow-500/50 text-yellow-500 shadow-[0_0_15px_rgba(255,215,0,0.1)] mb-2"
+        >
+          <Gift className="w-5 h-5" />
+          RECOMPENSAS DIÁRIAS
+        </Button>
+
+        <Button 
+          variant="secondary" 
+          onClick={() => setScreen("multiplayer-hub")}
+          className="py-4 border-[#00ffaa]/50 text-[#00ffaa] shadow-[0_0_15px_rgba(0,255,170,0.1)] mb-4"
+        >
+          <Users className="w-5 h-5" />
+          MULTIPLAYER
+        </Button>
+
         {/* Module Selection Modal */}
         <AnimatePresence>
           {isModuleModalOpen && (
@@ -200,11 +224,11 @@ export default function MenuScreen() {
                   <X className="w-5 h-5" />
                 </button>
 
-                <h2 className="text-2xl font-black text-center uppercase tracking-[0.3em] text-[#00d2ff] mb-8 drop-shadow-[0_0_10px_rgba(0,210,255,0.5)]">
+                <h2 className="text-xl font-black text-center uppercase tracking-[0.2em] text-[#00d2ff] mb-6 drop-shadow-[0_0_10px_rgba(0,210,255,0.5)]">
                   MÓDULOS DE COMBATE
                 </h2>
 
-                <div className="flex flex-col gap-5">
+                <div className="grid grid-cols-2 gap-3">
                   <motion.div
                     whileHover={{ scale: 1.02 }}
                     whileTap={{ scale: 0.98 }}
@@ -212,14 +236,12 @@ export default function MenuScreen() {
                         setIsModeChoiceOpen("classic");
                         setIsModuleModalOpen(false);
                     }}
-                    className="flex items-center gap-5 glass p-6 rounded-3xl border border-white/10 hover:border-[#00d2ff]/50 cursor-pointer transition-all bg-gradient-to-br from-white/5 to-transparent"
+                    className="flex flex-col items-center gap-2 glass p-3 rounded-2xl border border-white/10 hover:border-[#00d2ff]/50 cursor-pointer transition-all bg-gradient-to-br from-white/5 to-transparent text-center"
                   >
-                    <div className="w-16 h-16 rounded-2xl bg-[#00d2ff]/20 flex items-center justify-center text-[#00d2ff] shrink-0 border border-[#00d2ff]/30">
-                      <Shield className="w-8 h-8" />
-                    </div>
+                    <Shield className="w-6 h-6 text-[#00d2ff]" />
                     <div className="flex flex-col">
-                      <span className="text-white font-black uppercase tracking-wider text-lg">Modo Clássico</span>
-                      <span className="text-white/40 text-xs italic">Sobreviva à chuva infinita de meteoros</span>
+                      <span className="text-white font-bold uppercase tracking-tighter text-[10px]">Clássico</span>
+                      <span className="text-white/40 text-[7px] italic mt-[-2px]">Desafio de resistência</span>
                     </div>
                   </motion.div>
 
@@ -230,14 +252,12 @@ export default function MenuScreen() {
                         setIsModeChoiceOpen("boss");
                         setIsModuleModalOpen(false);
                     }}
-                    className="flex items-center gap-5 glass p-6 rounded-3xl border border-white/10 hover:border-red-500/50 cursor-pointer transition-all bg-gradient-to-br from-red-500/10 to-transparent"
+                    className="flex flex-col items-center gap-2 glass p-3 rounded-2xl border border-white/10 hover:border-red-500/50 cursor-pointer transition-all bg-gradient-to-br from-red-500/10 to-transparent text-center"
                   >
-                    <div className="w-16 h-16 rounded-2xl bg-red-500/20 flex items-center justify-center text-red-500 shrink-0 border border-red-500/30">
-                      <Zap className="w-8 h-8" />
-                    </div>
+                    <Zap className="w-6 h-6 text-red-500" />
                     <div className="flex flex-col">
-                      <span className="text-white font-black uppercase tracking-wider text-lg">Batalha contra o Chefe</span>
-                      <span className="text-white/40 text-xs italic">Enfrente o Titã Estelar após ondas de meteoros</span>
+                      <span className="text-white font-bold uppercase tracking-tighter text-[10px]">Chefe</span>
+                      <span className="text-white/40 text-[7px] italic mt-[-2px]">Duelo contra Titãs</span>
                     </div>
                   </motion.div>
 
@@ -248,14 +268,12 @@ export default function MenuScreen() {
                         setIsModeChoiceOpen("gold_rush");
                         setIsModuleModalOpen(false);
                     }}
-                    className="flex items-center gap-5 glass p-6 rounded-3xl border border-white/10 hover:border-yellow-500/50 cursor-pointer transition-all bg-gradient-to-br from-yellow-500/10 to-transparent"
+                    className="flex flex-col items-center gap-2 glass p-3 rounded-2xl border border-white/10 hover:border-yellow-500/50 cursor-pointer transition-all bg-gradient-to-br from-yellow-500/10 to-transparent text-center"
                   >
-                    <div className="w-16 h-16 rounded-2xl bg-yellow-500/20 flex items-center justify-center text-yellow-500 shrink-0 border border-yellow-500/30">
-                      <Coins className="w-8 h-8" />
-                    </div>
+                    <Coins className="w-6 h-6 text-yellow-500" />
                     <div className="flex flex-col">
-                      <span className="text-white font-black uppercase tracking-wider text-lg">Chuva de Ouro</span>
-                      <span className="text-white/40 text-xs italic">Colete o máximo de moedas em 45 segundos</span>
+                      <span className="text-white font-bold uppercase tracking-tighter text-[10px]">Ouro</span>
+                      <span className="text-white/40 text-[7px] italic mt-[-2px]">Moedas bônus (Sem tiros)</span>
                     </div>
                   </motion.div>
 
@@ -266,19 +284,97 @@ export default function MenuScreen() {
                         setIsModeChoiceOpen("extreme");
                         setIsModuleModalOpen(false);
                     }}
-                    className="flex items-center gap-5 glass p-6 rounded-3xl border border-white/10 hover:border-red-600/50 cursor-pointer transition-all bg-gradient-to-br from-red-600/10 to-transparent"
+                    className="flex flex-col items-center gap-2 glass p-3 rounded-2xl border border-white/10 hover:border-red-600/50 cursor-pointer transition-all bg-gradient-to-br from-red-600/10 to-transparent text-center"
                   >
-                    <div className="w-16 h-16 rounded-2xl bg-red-600/20 flex items-center justify-center text-red-600 shrink-0 border border-red-600/30">
-                      <Skull className="w-8 h-8" />
-                    </div>
+                    <Skull className="w-6 h-6 text-red-600" />
                     <div className="flex flex-col">
-                      <span className="text-white font-black uppercase tracking-wider text-lg">Sobrevivência Extrema</span>
-                      <span className="text-white/40 text-xs italic">Sem tiros! Sobreviva à horda crescente</span>
+                      <span className="text-white font-bold uppercase tracking-tighter text-[10px]">Extremo</span>
+                      <span className="text-white/40 text-[7px] italic mt-[-2px]">Sobreviva sem armas</span>
+                    </div>
+                  </motion.div>
+
+                  <motion.div
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => {
+                        setIsModeChoiceOpen("invasion");
+                        setIsModuleModalOpen(false);
+                    }}
+                    className="flex flex-col items-center gap-2 glass p-3 rounded-2xl border border-white/10 hover:border-purple-500/50 cursor-pointer transition-all bg-gradient-to-br from-purple-500/10 to-transparent text-center"
+                  >
+                    <Users className="w-6 h-6 text-purple-500" />
+                    <div className="flex flex-col">
+                      <span className="text-white font-bold uppercase tracking-tighter text-[10px]">Invasão</span>
+                      <span className="text-white/40 text-[7px] italic mt-[-2px]">Naves que atiram de volta</span>
+                    </div>
+                  </motion.div>
+
+                  <motion.div
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => {
+                        setIsModeChoiceOpen("fleet_defense");
+                        setIsModuleModalOpen(false);
+                    }}
+                    className="flex flex-col items-center gap-2 glass p-3 rounded-2xl border border-white/10 hover:border-blue-500/50 cursor-pointer transition-all bg-gradient-to-br from-blue-500/10 to-transparent text-center"
+                  >
+                    <Shield className="w-6 h-6 text-blue-500" />
+                    <div className="flex flex-col">
+                      <span className="text-white font-bold uppercase tracking-tighter text-[10px]">Frota</span>
+                      <span className="text-white/40 text-[7px] italic mt-[-2px]">Não deixe passar nenhum!</span>
+                    </div>
+                  </motion.div>
+
+                  <motion.div
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => {
+                        setIsModeChoiceOpen("time_race");
+                        setIsModuleModalOpen(false);
+                    }}
+                    className="flex flex-col items-center gap-2 glass p-3 rounded-2xl border border-white/10 hover:border-cyan-500/50 cursor-pointer transition-all bg-gradient-to-br from-cyan-500/10 to-transparent text-center"
+                  >
+                    <Play className="w-6 h-6 text-cyan-500" />
+                    <div className="flex flex-col">
+                      <span className="text-white font-bold uppercase tracking-tighter text-[10px]">Tempo</span>
+                      <span className="text-white/40 text-[7px] italic mt-[-2px]">Destrua cristais p/ ganhar tempo</span>
+                    </div>
+                  </motion.div>
+
+                  <motion.div
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => {
+                        setIsModeChoiceOpen("chaos_roulette");
+                        setIsModuleModalOpen(false);
+                    }}
+                    className="flex flex-col items-center gap-2 glass p-3 rounded-2xl border border-white/10 hover:border-orange-500/50 cursor-pointer transition-all bg-gradient-to-br from-orange-500/10 to-transparent text-center"
+                  >
+                    <Zap className="w-6 h-6 text-orange-500" />
+                    <div className="flex flex-col">
+                      <span className="text-white font-bold uppercase tracking-tighter text-[10px]">Caos</span>
+                      <span className="text-white/40 text-[7px] italic mt-[-2px]">Armas mudam a cada 10s</span>
+                    </div>
+                  </motion.div>
+
+                  <motion.div
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => {
+                        setIsModeChoiceOpen("pvp_duel");
+                        setIsModuleModalOpen(false);
+                    }}
+                    className="flex flex-col items-center gap-2 glass p-3 rounded-2xl border-2 border-[#00ffaa]/50 hover:border-[#00ffaa] cursor-pointer transition-all bg-[#00ffaa]/10 text-center col-span-2"
+                  >
+                    <Users className="w-6 h-6 text-[#00ffaa]" />
+                    <div className="flex flex-col">
+                      <span className="text-[#00ffaa] font-black uppercase tracking-widest text-[11px]">Duelo Estelar (PvP)</span>
+                      <span className="text-[#00ffaa]/60 text-[8px] italic mt-[-2px]">Envie meteoros para o rival</span>
                     </div>
                   </motion.div>
                 </div>
 
-                <div className="mt-8">
+                <div className="mt-6">
                   <Button variant="secondary" onClick={() => setIsModuleModalOpen(false)} className="w-full">
                     FECHAR
                   </Button>
@@ -319,8 +415,8 @@ export default function MenuScreen() {
                        JOGAR SOZINHO
                     </Button>
                     <Button variant="secondary" onClick={() => {
-                       setIsInviteModalOpen(true);
-                       // We don't close choice yet, we just open invite
+                       setScreen("multiplayer-hub");
+                       setIsModeChoiceOpen(null);
                     }} className="py-6 border-[#c084fc]/50 text-[#c084fc]">
                        JOGAR COM AMIGO (CO-OP)
                     </Button>
@@ -329,6 +425,7 @@ export default function MenuScreen() {
             </motion.div>
           )}
         </AnimatePresence>
+
 
         {/* Invite Friend Modal */}
         <AnimatePresence>

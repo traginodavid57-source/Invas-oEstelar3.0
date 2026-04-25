@@ -19,7 +19,36 @@ import {
   Sparkles,
   Trophy,
   FastForward,
+  Sword,
+  Target,
 } from "lucide-react";
+
+const WEAPONS = [
+  {
+    id: "laser_basic",
+    name: "Laser Padrão",
+    desc: "Disparo linear clássico com cadência equilibrada.",
+    icon: Zap,
+    cost: 0,
+    color: "text-blue-400"
+  },
+  {
+    id: "triple_shot",
+    name: "Tiro Triplo",
+    desc: "Dispara 3 lasers em leque, cobrindo maior área.",
+    icon: Sword,
+    cost: 5000,
+    color: "text-[#00ffaa]"
+  },
+  {
+    id: "plasma_cannon",
+    name: "Canhão de Plasma",
+    desc: "Disparo lento mas massivo. Maior área de impacto.",
+    icon: Target,
+    cost: 8000,
+    color: "text-purple-400"
+  }
+];
 
 // Updated upgrades 3.0
 const UPGRADES = [
@@ -71,27 +100,14 @@ const UPGRADES = [
 ] as const;
 
 export default function ShopScreen() {
-  const { setScreen, profile, updateProfile } = useGameStore();
-  const [activeTab, setActiveTab] = useState<"upgrades" | "skins" | "mastery">("upgrades");
+  const { setScreen, profile, updateProfile, purchaseUpgrade, purchaseSkin, purchaseWeapon } = useGameStore();
+  const [activeTab, setActiveTab] = useState<"upgrades" | "skins" | "mastery" | "weapons">("upgrades");
 
-  // Sync mastery unlock status without triggering state update during render
+  // Note: Mastery unlock logic is now handled centrally in saveMatchResults (store.ts)
+  // to avoid state overwrite race conditions.
   useEffect(() => {
-    let changed = false;
-    const newUnlocked = [...profile.unlockedSkins];
-    
-    SKINS_CONFIG.forEach(skin => {
-      if (skin.isMastery && skin.masteryPoints && profile.highScore >= skin.masteryPoints) {
-        if (!newUnlocked.includes(skin.id)) {
-          newUnlocked.push(skin.id);
-          changed = true;
-        }
-      }
-    });
-
-    if (changed) {
-      updateProfile({ unlockedSkins: newUnlocked });
-    }
-  }, [profile.highScore, profile.unlockedSkins, updateProfile]);
+    // This effect now only handles local logic or can be removed if not needed for UI
+  }, [profile.highScore]);
 
   const handleBuyUpgrade = async (id: keyof typeof profile.upgrades, basePrice: number) => {
     const currentLevel = profile.upgrades[id] || 1;
@@ -99,10 +115,7 @@ export default function ShopScreen() {
     const cost = Math.floor(basePrice * Math.pow(1.55, currentLevel - 1));
 
     if (profile.coins >= cost && currentLevel < 15) {
-      await updateProfile({
-        coins: profile.coins - cost,
-        upgrades: { ...profile.upgrades, [id]: currentLevel + 1 },
-      });
+      await purchaseUpgrade(id, cost);
     }
   };
 
@@ -110,16 +123,25 @@ export default function ShopScreen() {
     const cost = getDynamicPrice(skin);
     
     if (profile.coins >= cost && !profile.unlockedSkins.includes(skin.id)) {
-      await updateProfile({
-        coins: profile.coins - cost,
-        unlockedSkins: [...profile.unlockedSkins, skin.id],
-      });
+      await purchaseSkin(skin.id, cost);
     }
   };
 
   const handleEquipSkin = async (skinId: string) => {
     if (profile.unlockedSkins.includes(skinId)) {
       await updateProfile({ equippedSkin: skinId });
+    }
+  };
+
+  const handleEquipWeapon = async (weaponId: string) => {
+    if (profile.unlockedWeapons.includes(weaponId)) {
+      await updateProfile({ equippedWeapon: weaponId });
+    }
+  };
+
+  const handleBuyWeapon = async (weaponId: string, cost: number) => {
+    if (profile.coins >= cost && !profile.unlockedWeapons.includes(weaponId)) {
+      await purchaseWeapon(weaponId, cost);
     }
   };
 
@@ -246,6 +268,12 @@ export default function ShopScreen() {
           Skins
         </button>
         <button 
+          className={`px-4 py-3 text-xs md:text-sm font-bold tracking-widest uppercase transition-all rounded-xl whitespace-nowrap ${activeTab === 'weapons' ? 'bg-gradient-to-r from-red-500 to-orange-600 text-white shadow-[0_0_15px_rgba(239,68,68,0.4)]' : 'text-white/50 hover:bg-white/5'}`}
+          onClick={() => setActiveTab("weapons")}
+        >
+          Armas
+        </button>
+        <button 
           className={`px-4 py-3 text-xs md:text-sm font-bold tracking-widest uppercase transition-all rounded-xl whitespace-nowrap flex items-center gap-2 ${activeTab === 'mastery' ? 'bg-gradient-to-r from-[#facc15] to-[#ca8a04] text-white shadow-[0_0_15px_rgba(250,204,21,0.4)]' : 'text-white/50 hover:bg-white/5'}`}
           onClick={() => setActiveTab("mastery")}
         >
@@ -330,6 +358,55 @@ export default function ShopScreen() {
                     </div>
                   </div>
                 );
+              })}
+            </motion.div>
+          )}
+
+          {activeTab === "weapons" && (
+            <motion.div key="weapons" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} className="flex flex-col gap-4">
+              {WEAPONS.map(w => {
+                 const isOwned = profile.unlockedWeapons.includes(w.id);
+                 const isEquipped = profile.equippedWeapon === w.id;
+                 const canAfford = profile.coins >= w.cost;
+
+                 return (
+                    <div key={w.id} className="flex flex-col p-4 rounded-[1.5rem] bg-gradient-to-br from-white/5 to-white/5 border border-white/10 shadow-lg">
+                       <div className="flex justify-between items-start mb-3">
+                          <div className="flex items-center gap-3">
+                             <div className={`w-12 h-12 rounded-2xl flex items-center justify-center bg-black/40 border border-white/10 ${w.color}`}>
+                                <w.icon className="w-6 h-6" />
+                             </div>
+                             <div>
+                                <h4 className="font-bold text-white uppercase text-sm tracking-wider">{w.name}</h4>
+                                <p className="text-[10px] text-[#9aaec2] leading-tight mt-0.5">{w.desc}</p>
+                             </div>
+                          </div>
+                       </div>
+                       
+                       {isOwned ? (
+                          <Button
+                             variant={isEquipped ? "secondary" : "primary"}
+                             className="py-2.5 text-sm"
+                             onClick={() => handleEquipWeapon(w.id)}
+                          >
+                             {isEquipped ? "EQUIPADO" : "EQUIPAR"}
+                          </Button>
+                       ) : (
+                          <Button
+                             variant={canAfford ? "primary" : "secondary"}
+                             className="py-2.5 text-sm"
+                             disabled={!canAfford}
+                             onClick={() => handleBuyWeapon(w.id, w.cost)}
+                          >
+                             {canAfford ? (
+                                <>COMPRAR POR <Coins className="w-4 h-4 ml-2" /> {w.cost}</>
+                             ) : (
+                                <>FALTAM {w.cost - profile.coins} <Coins className="w-4 h-4 text-yellow-500 ml-2" /></>
+                             )}
+                          </Button>
+                       )}
+                    </div>
+                 );
               })}
             </motion.div>
           )}

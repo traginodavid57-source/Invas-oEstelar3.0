@@ -9,30 +9,18 @@ import {
   Play,
   X,
   Volume2,
-  Music,
   Target,
   Globe,
-  Users,
-  UserPlus,
-  Send,
-  Check,
-  Heart,
-  Gamepad2,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { useState, useEffect } from "react";
 import Button from "./ui/Button";
+import RewardsModal from "./RewardsModal";
 import { 
   doc, 
   updateDoc, 
   increment, 
   getDoc, 
-  collection, 
-  query, 
-  where, 
-  onSnapshot, 
-  setDoc, 
-  deleteDoc 
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { SKINS_CONFIG } from "@/lib/skins";
@@ -66,7 +54,10 @@ export default function GlobalHUD() {
     bossHp,
     bossMaxHp,
     multiplayer,
-    setMultiplayer
+    gameTimer,
+    showMissionAlert,
+    setIsRewardsModalOpen,
+    setRewardsTab
   } = useGameStore();
 
   const gift = useGameStore(s => s.lastGift);
@@ -78,7 +69,7 @@ export default function GlobalHUD() {
   const [mounted, setMounted] = useState(false);
   
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    // sync balance locally
     setMounted(true);
   }, []);
 
@@ -124,6 +115,23 @@ export default function GlobalHUD() {
 
   return (
     <>
+      {/* Mission Completion Alert */}
+      <AnimatePresence>
+        {showMissionAlert && (
+          <motion.div
+            initial={{ opacity: 0, y: -50, scale: 0.8 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -50, scale: 0.8 }}
+            className="fixed top-24 left-1/2 -translate-x-1/2 z-[60] flex flex-col items-center"
+          >
+            <div className="bg-gradient-to-r from-yellow-500/20 to-[#00ffaa]/20 backdrop-blur-xl border-2 border-yellow-500/50 rounded-2xl px-8 py-3 flex flex-col items-center gap-1 shadow-[0_0_30px_rgba(255,215,0,0.3)]">
+              <span className="text-[10px] font-black text-white uppercase tracking-[0.3em]">✅ MISSÃO CUMPRIDA!</span>
+              <span className="text-white font-bold text-sm">{showMissionAlert}</span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Gift Notification Modal */}
       <AnimatePresence>
         {gift && (
@@ -284,6 +292,25 @@ export default function GlobalHUD() {
           )}
         </AnimatePresence>
 
+        {/* Game Mode Timer (Gold Rush / Boss Arrival) */}
+        <AnimatePresence>
+          {screen === "game" && gameTimer > 0 && (gameMode === "gold_rush" || (gameMode === "boss" && bossHp <= 0)) && (
+            <motion.div
+               initial={{ scale: 0.5, opacity: 0 }}
+               animate={{ scale: 1, opacity: 1 }}
+               exit={{ scale: 0.5, opacity: 0 }}
+               className="absolute top-24 left-1/2 -translate-x-1/2 pointer-events-none flex flex-col items-center"
+            >
+               <span className="text-[10px] text-white/40 uppercase tracking-[0.3em] font-black mb-1">
+                 {gameMode === "gold_rush" ? "FINALIZANDO EM" : "O TITÃ CHEGA EM"}
+               </span>
+               <div className={`text-4xl font-black font-mono tracking-tighter ${gameMode === "gold_rush" ? "text-yellow-500" : "text-white"} drop-shadow-[0_0_15px_rgba(255,215,0,0.5)]`}>
+                 {gameTimer}s
+               </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* Action (Right) */}
         <div className="flex flex-col gap-3 pointer-events-auto items-end">
           {screen === "game" ? (
@@ -340,6 +367,16 @@ export default function GlobalHUD() {
             <div className="flex flex-col gap-3 w-full max-w-xs">
               <Button variant="primary" onClick={() => setIsPaused(false)}>
                 Continuar
+              </Button>
+              <Button 
+                variant="secondary" 
+                onClick={() => {
+                  setRewardsTab("missions");
+                  setIsRewardsModalOpen(true);
+                }}
+                className="bg-yellow-500/10 border-yellow-500/30 text-yellow-500"
+              >
+                Missões
               </Button>
               <Button variant="secondary" onClick={handleSettingsClick}>
                 Ajustes
@@ -656,6 +693,17 @@ export default function GlobalHUD() {
                     })}>
                       Desbloquear Todas as Skins (Loja + Maestria)
                     </Button>
+                    <Button 
+                      variant="primary" 
+                      className="bg-yellow-500 text-black border-yellow-400 hover:bg-yellow-400 font-black"
+                      onClick={async () => {
+                        const { adminUnlockAll } = useGameStore.getState();
+                        await adminUnlockAll();
+                        alert("SISTEMA RESETADO E DESBLOQUEADO!");
+                      }}
+                    >
+                      🚀 DESBLOQUEAR TUDO (ADMIN)
+                    </Button>
                     <Button variant="danger" onClick={() => {
                         setIsAdminOpen(false);
                         const GameAPI = (window as any).GameAPI;
@@ -676,6 +724,7 @@ export default function GlobalHUD() {
           </motion.div>
         )}
       </AnimatePresence>
+      <RewardsModal />
     </>
   );
 }
