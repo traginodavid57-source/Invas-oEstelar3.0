@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useGameStore } from "@/lib/store";
 import { SKINS_CONFIG } from "@/lib/skins";
 import { db } from "@/lib/firebase";
-import { doc, onSnapshot, updateDoc } from "firebase/firestore";
+import { doc, onSnapshot, updateDoc, increment } from "firebase/firestore";
 import { AnimatePresence, motion } from "motion/react";
 import { Zap, Shield, Coins } from "lucide-react";
 import Button from "./ui/Button";
@@ -65,6 +65,11 @@ export default function GameCanvas({ active }: { active: boolean }) {
                }
             }
 
+            // Sync Timer from host (Time Race / Gold Rush / Boss)
+            if (!isHost && s && data.bossTimer !== undefined) {
+               s.bossTimer = data.bossTimer;
+            }
+
             // If not host, sync enemies and boss from host
             if (!isHost && s && data.enemies) {
                s.meteoros = data.enemies.map((e: any) => ({
@@ -72,7 +77,9 @@ export default function GameCanvas({ active }: { active: boolean }) {
                   cor: e.cor || "#ff4444",
                   rotacao: e.rotacao || 0,
                   largura: e.largura || 30,
-                  altura: e.altura || 30
+                  altura: e.altura || 30,
+                  isCrystal: e.isCrystal || false,
+                  vida: e.vida || 1
                }));
             }
 
@@ -139,8 +146,11 @@ export default function GameCanvas({ active }: { active: boolean }) {
                 rotacao: m.rotacao,
                 velocidadeY: m.velocidadeY,
                 velocidadeX: m.velocidadeX,
-                velocidadeRotacao: m.velocidadeRotacao
+                velocidadeRotacao: m.velocidadeRotacao,
+                isCrystal: m.isCrystal || false,
+                vida: m.vida || 1
              }));
+             updates.bossTimer = s.bossTimer;
              if (s.boss) {
                 updates.boss = {
                    active: true,
@@ -1100,16 +1110,6 @@ export default function GameCanvas({ active }: { active: boolean }) {
       for (let i = s.meteoros.length - 1; i >= 0; i--) {
         const m = s.meteoros[i];
         if (detectarColisao(s.jogador, m)) {
-          somBeep(200, 0.15, 0.25); // dano
-          criarExplosao(m.x + m.largura / 2, m.y + m.altura / 2, "#ff4444");
-          s.meteoros.splice(i, 1);
-          if (!s.escudoAtivo) {
-            s.vidas--;
-            if (s.vidas <= 0) {
-              finalizarPartida();
-              return;
-            }
-          }
           if (m.isCrystal) {
              s.bossTimer += 3;
              s.lastTimeBonusFrames = 20;
@@ -1121,6 +1121,19 @@ export default function GameCanvas({ active }: { active: boolean }) {
                cor: "#00ffff",
                vida: 1.0
              });
+             s.meteoros.splice(i, 1);
+             continue;
+          }
+
+          somBeep(200, 0.15, 0.25); // dano
+          criarExplosao(m.x + m.largura / 2, m.y + m.altura / 2, "#ff4444");
+          s.meteoros.splice(i, 1);
+          if (!s.escudoAtivo) {
+            s.vidas--;
+            if (s.vidas <= 0) {
+              finalizarPartida();
+              return;
+            }
           }
           continue;
         }
@@ -1548,7 +1561,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
         if ((s.gameMode === "boss" && !s.bossSpawned) || s.gameMode === "gold_rush" || s.gameMode === "time_race") {
            s.bossTimer -= dt / 1000;
            if (s.gameMode === "time_race" && s.bossTimer <= 0) {
-              finalizarPartida(true);
+              finalizarPartida(false);
               return;
            }
         }
