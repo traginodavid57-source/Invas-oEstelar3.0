@@ -704,8 +704,8 @@ export default function GameCanvas({ active }: { active: boolean }) {
     };
 
     const criarMeteoro = () => {
-      let t = Math.random() * 35 + 20;
-      let isTimeCrystal = s.gameMode === "time_race" && Math.random() < 0.2;
+      const t = Math.random() * 35 + 20;
+      const isTimeCrystal = s.gameMode === "time_race" && Math.random() < 0.2;
 
       s.meteoros.push({
         x: Math.random() * (canvas.width - t),
@@ -824,8 +824,8 @@ export default function GameCanvas({ active }: { active: boolean }) {
 
     const detectarColisao = (a: any, b: any) => {
       // Forgiving hitbox for the player ship
-      let pA = a === s.jogador ? 8 : 0;
-      let pB = b === s.jogador ? 8 : 0;
+      const pA = a === s.jogador ? 8 : 0;
+      const pB = b === s.jogador ? 8 : 0;
 
       return (
         a.x + pA < b.x + b.largura - pB &&
@@ -1588,7 +1588,6 @@ export default function GameCanvas({ active }: { active: boolean }) {
                     
                     // Sync permanent reward to Firestore
                     if (user?.uid) {
-                       const userRef = doc(db, "users", user.uid);
                        // saveMatchResults will handle the sync
                     }
                     

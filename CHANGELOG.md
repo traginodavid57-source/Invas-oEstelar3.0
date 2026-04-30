@@ -1,10 +1,13 @@
-# 🎖️ INVASÃO ESTELAR - v7.0 (THE BOSS SURVIVAL)
+# 🎖️ INVASÃO ESTELAR - v7.0 (SECURITY & BOSS SURVIVAL)
 Data: 30 de Abril de 2026
 
-## 👾 MECÂNICA DE SOBREVIVÊNCIA:
-- **Time-Trial Boss:** Adicionado cronômetro de 30s de sobrevivência antes da chegada do Chefão.
-- **Victory Flow:** Sistema de encerramento de fase e recompensa de 10.000 moedas pós-chefe.
-- **UI Clean-up:** Correção definitiva do bug da barra de vida persistente (barra fantasma).
+## 🛡️ SISTEMA DE CONTA:
+- **Recuperação Estelar:** Implementado fluxo completo de recuperação de senha via API Route e Firebase Admin.
+- **EmailJS Sync:** Templates de verificação e recuperação integrados e corrigidos.
+
+## 👾 GAMEPLAY:
+- **Boss Time-Trial:** Agora o Chefão só aparece após 30s de sobrevivência intensa.
+- **Victory Logic:** Correção de encerramento de fase, premiação de 10k moedas e limpeza de UI.
 
 ---
 
