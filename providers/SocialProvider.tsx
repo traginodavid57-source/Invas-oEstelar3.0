@@ -6,6 +6,7 @@ import { auth, db } from "@/lib/firebase";
 import { startSocialListener, stopSocialListener } from "@/lib/social-listener";
 import { startFriendListener, stopFriendListener } from "@/lib/friend-listener";
 import { doc, updateDoc, addDoc, collection } from "firebase/firestore";
+import { assertAuth } from "@/lib/firestore-debug";
 import { motion, AnimatePresence } from "motion/react";
 import { Gamepad2, X, Check, UserPlus } from "lucide-react";
 import Button from "@/components/ui/Button";
@@ -32,24 +33,32 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
   const processedRef = useRef<Set<string>>(new Set());
   const router = useRouter();
   
-  const { profile, setMultiplayer, setGameMode, setPhase, setGameStatus, setScreen } = useGameStore();
+  const { profile, setMultiplayer, setGameMode, setPhase, setGameStatus, setScreen, isAuthReady, user } = useGameStore();
+  const initializedListeners = useRef(false);
 
   useEffect(() => {
-    const unsubAuth = onAuthStateChanged(auth, (user) => {
-      if (user) {
-        startSocialListener(user.uid, (invites: any[]) => setGameInvites(invites));
-        startFriendListener(user.uid, (requests: any[]) => setFriendRequests(requests));
-      } else {
+    if (isAuthReady && user?.uid && !initializedListeners.current) {
+      startSocialListener(user.uid, (invites: any[]) => setGameInvites(invites));
+      startFriendListener(user.uid, (requests: any[]) => setFriendRequests(requests));
+      initializedListeners.current = true;
+    } else if (!user?.uid) {
+      stopSocialListener();
+      stopFriendListener();
+      setGameInvites([]);
+      setFriendRequests([]);
+      setActiveInvite(null);
+      processedRef.current.clear();
+      initializedListeners.current = false;
+    }
+
+    return () => {
+      // Only stop if the component unmounts or if user.uid becomes null
+      if (!user?.uid) {
         stopSocialListener();
         stopFriendListener();
-        setGameInvites([]);
-        setFriendRequests([]);
-        setActiveInvite(null);
-        processedRef.current.clear();
       }
-    });
-    return () => { unsubAuth(); stopSocialListener(); stopFriendListener(); };
-  }, []);
+    };
+  }, [isAuthReady, user?.uid, setGameInvites, setFriendRequests, setMultiplayer, setGameMode, setPhase, setGameStatus, setScreen]);
 
   useEffect(() => {
     const all = [...gameInvites, ...friendRequests];
@@ -63,11 +72,17 @@ export function SocialProvider({ children }: { children: React.ReactNode }) {
   }, [gameInvites, friendRequests]);
 
   const handleResponse = async (item: NotificationItem, status: 'accepted' | 'rejected') => {
+    if (!assertAuth("SocialProvider handleResponse")) return;
     try {
       if (item.type === "friend_request") {
         if (status === "accepted") {
+          const myUid = user?.uid;
+          if (!myUid) {
+            console.error("UID não disponível para aceitar amizade");
+            return;
+          }
           await addDoc(collection(db, "friends"), { 
-            users: [item.fromId, item.receiverId || profile.id], 
+            users: [item.fromId, item.receiverId || myUid], 
             createdAt: Date.now() 
           });
         }

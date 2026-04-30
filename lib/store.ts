@@ -1,7 +1,10 @@
 import { create } from "zustand";
-import { db, auth } from "./firebase";
+import { db, auth, testConnection } from "./firebase";
+import { assertAuth, handleFirestoreError, OperationType } from "./firestore-debug";
 import { doc, getDoc, setDoc, updateDoc, onSnapshot, increment, arrayUnion } from "firebase/firestore";
-import { signOut, updateEmail } from "firebase/auth";
+import { signOut, linkWithCredential, EmailAuthProvider, User, onAuthStateChanged } from "firebase/auth";
+import { saveRecoveryEmail } from "./social-actions";
+import emailjs from "@emailjs/browser";
 
 export type Screen =
   | "auth"
@@ -35,6 +38,9 @@ export interface PlayerProfile {
   equippedSkin: string;
   unlockedWeapons: string[];
   equippedWeapon: string;
+  recoveryEmail?: string;
+  isVerified: boolean;
+  redeemedCodes: string[];
   lastCheckInDate: string | null;
   consecutiveDays: number;
   dailyMissions: DailyMission[];
@@ -67,6 +73,9 @@ export const defaultProfile: PlayerProfile = {
   equippedSkin: "basic",
   unlockedWeapons: ["laser_basic"],
   equippedWeapon: "laser_basic",
+  recoveryEmail: "",
+  isVerified: false,
+  redeemedCodes: [],
   lastCheckInDate: null,
   consecutiveDays: 0,
   dailyMissions: [],
@@ -89,6 +98,12 @@ export const defaultProfile: PlayerProfile = {
 interface GameState {
   screen: Screen;
   setScreen: (s: Screen) => void;
+  user: User | null;
+  isAuthReady: boolean;
+  setAuthReady: (val: boolean) => void;
+  initAuth: () => void;
+  profileUpdatedOnce: boolean;
+  setProfileUpdatedOnce: (val: boolean) => void;
 
   profile: PlayerProfile;
   isProfileLoaded: boolean;
@@ -128,6 +143,18 @@ interface GameState {
   isAdminOpen: boolean;
   gameMode: "classic" | "boss" | "gold_rush" | "extreme" | "invasion" | "fleet_defense" | "time_race" | "chaos_roulette" | "pvp_duel";
   setGameMode: (mode: "classic" | "boss" | "gold_rush" | "extreme" | "invasion" | "fleet_defense" | "time_race" | "chaos_roulette" | "pvp_duel") => void;
+  
+  // Cyclical Difficulty System
+  bossLevel: number;
+  cycleScore: number;
+  baseSpeed: number;
+  isBossActive: boolean;
+  BOSS_INTERVAL: number;
+  nextBossScore: number;
+  resetCycle: () => void;
+  incrementCycleScore: (amount: number) => void;
+  setBossActive: (val: boolean) => void;
+  
   lastGift: { amount: number; message: string; from?: string; timestamp?: number } | null;
   lastProcessedTimestamp: number | null;
   setLastGift: (gift: { amount: number; message: string; from?: string; timestamp?: number } | null) => Promise<void>;
@@ -182,38 +209,93 @@ interface GameState {
   setIsSettingsOpen: (val: boolean) => void;
   setIsAdminOpen: (val: boolean) => void;
   transferCoins: (targetUserId: string, amount: number, message: string) => Promise<void>;
+  redeemGiftCode: (code: string) => Promise<{ success: boolean; message: string; reward?: number }>;
   spendCoins: (amount: number) => Promise<void>;
   purchaseUpgrade: (upgradeId: string, cost: number) => Promise<void>;
   purchaseSkin: (skinId: string, cost: number) => Promise<void>;
   purchaseWeapon: (weaponId: string, cost: number) => Promise<void>;
   adminSetCoins: (amount: number) => Promise<void>;
   adminUnlockAll: () => Promise<void>;
+  convertAnonymousAccount: (username: string, password: string, recoveryEmail?: string) => Promise<void>;
+  sendVerificationEmail: (userData: string | { recoveryEmail: string }) => Promise<void>;
+  verifyEmailCode: (code: string) => Promise<boolean>;
+  reauthenticate: (password: string) => Promise<void>;
+  changePassword: (oldPass: string, newPass: string) => Promise<void>;
+  sendPasswordReset: (username: string) => Promise<string>;
+  verifyRecoveryCode: (username: string, code: string) => Promise<boolean>;
+  resetPassword: (newPass: string) => Promise<void>;
+  tempAuthUser: null | { username: string; isTemporary: true; uid: string };
+  networkError: string | null;
+  setNetworkError: (error: string | null) => void;
+  deleteAccount: (password: string) => Promise<void>;
 }
+
+emailjs.init("YTVYsjFCSiU7hH01b");
 
 export const useGameStore = create<GameState>((set, get) => ({
   screen: "auth",
   setScreen: (screen) => set({ screen }),
+  user: null,
+  isAuthReady: false,
+  setAuthReady: (isAuthReady) => set({ isAuthReady }),
+
+  initAuth: () => {
+    if (get().isAuthReady) return;
+    
+    const unsub = onAuthStateChanged(auth, (user) => {
+      set({ user, isAuthReady: true });
+      if (user) {
+        testConnection(); // Verify connection now that we are supposedly authed
+        get().loadProfileWithId(user.uid, user.email || undefined);
+      } else {
+        set({
+          profile: defaultProfile,
+          isProfileLoaded: false,
+          screen: "auth"
+        });
+      }
+    });
+
+    // We don't store unsubscribe here to keep the listener active for the whole session
+    // but the store is a singleton anyway.
+  },
+
+  profileUpdatedOnce: false,
+  setProfileUpdatedOnce: (profileUpdatedOnce) => set({ profileUpdatedOnce }),
 
   profile: defaultProfile,
   isProfileLoaded: false,
   unsubscribeProfile: null,
 
   loadProfileWithId: async (userId: string, email?: string) => {
-    const { unsubscribeProfile } = get();
+    const { unsubscribeProfile, profileUpdatedOnce, setProfileUpdatedOnce, user, isAuthReady } = get();
     if (unsubscribeProfile) unsubscribeProfile();
+    
+    if (!assertAuth("store loadProfileWithId")) return;
+
+    // Total Guard: Ensure auth is ready, user exists and matches the ID
+    if (!isAuthReady || !user || user.uid !== userId) {
+      console.warn("DEBUG: Abortando loadProfile - Auth não sincronizado", { isAuthReady, uid: user?.uid, target: userId });
+      return;
+    }
 
     try {
+      console.log("DEBUG: Iniciando listener Profile para UID:", userId);
       const docRef = doc(db, "users", userId);
       
       // Setup Real-time listener
       const unsub = onSnapshot(docRef, async (docSnap) => {
+        const { user: currentUser } = get();
+        if (!currentUser || currentUser.uid !== userId) return;
+        
         if (docSnap.exists()) {
           const data = docSnap.data();
+          if (!data) return;
 
-          const unlockedSkins = data.unlockedSkins || ["basic"];
-          const equippedSkin = data.equippedSkin || "basic";
-          const unlockedWeapons = data.unlockedWeapons || ["laser_basic"];
-          const equippedWeapon = data.equippedWeapon || "laser_basic";
+          const unlockedSkins = (data.unlockedSkins as string[]) || ["basic"];
+          const equippedSkin = (data.equippedSkin as string) || "basic";
+          const unlockedWeapons = (data.unlockedWeapons as string[]) || ["laser_basic"];
+          const equippedWeapon = (data.equippedWeapon as string) || "laser_basic";
           
           set({
             profile: {
@@ -225,6 +307,9 @@ export const useGameStore = create<GameState>((set, get) => ({
               equippedSkin,
               unlockedWeapons,
               equippedWeapon,
+              recoveryEmail: data.recoveryEmail || "",
+              isVerified: data.isVerified || false,
+              redeemedCodes: data.redeemedCodes || [],
               upgrades: {
                 velocidadeTiro: data.upgrades?.velocidadeTiro || 1,
                 cadenciaTiro: data.upgrades?.cadenciaTiro || 1,
@@ -256,9 +341,12 @@ export const useGameStore = create<GameState>((set, get) => ({
           }
         } else {
           // User document doesn't exist yet - we should initialize it
-          // BUT only if we are absolutely sure it's a new user to avoid race-condition overwrites.
-          // Using setDoc with { merge: true } is safer if we just want to ensure defaults exist.
-          const initialProfile: any = {
+          // Gate: Use a session lock for initialization
+          if (profileUpdatedOnce) return;
+          setProfileUpdatedOnce(true);
+
+          console.log("DEBUG: Criando primeiro perfil para UID:", userId);
+          const initialProfile: Partial<PlayerProfile> & { createdAt: number } = {
             ...defaultProfile,
             id: userId,
             name: email ? email.split('@')[0] : "Piloto X",
@@ -266,12 +354,25 @@ export const useGameStore = create<GameState>((set, get) => ({
           };
           
           try {
-             // Use setDoc with a guard: only if it truly doesn't exist on server
-             // This prevents overwriting existing data during transient offline snapshots.
+             // Always using merge for safety
              await setDoc(docRef, initialProfile, { merge: true });
-          } catch (e) {
-             console.error("Initial profile creation failed", e);
+
+             // Save to recoveryEmails if email is available
+             const username = initialProfile.name;
+             if (username && email) {
+                await saveRecoveryEmail(username, email, userId);
+             }
+          } catch (e: any) {
+             console.error("ERRO CRITICAL AO CRIAR PERFIL:", e);
+             setProfileUpdatedOnce(false); // Reset on failure so it can retry
           }
+        }
+      }, (err) => {
+        console.error("Profile snapshot error:", err);
+        const { unsubscribeProfile } = get();
+        if (unsubscribeProfile) {
+          unsubscribeProfile();
+          set({ unsubscribeProfile: null });
         }
       });
 
@@ -308,7 +409,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         const target = m.targets[difficultyIdx];
         newMissions.push({
           id: `m-${Date.now()}-${idx}`,
-          type: m.type as any,
+          type: m.type as 'meteor' | 'coin' | 'match',
           target,
           progress: 0,
           reward: m.rewards[difficultyIdx],
@@ -341,7 +442,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   claimCheckIn: async () => {
-    const { profile } = get();
+    const { profile, user } = get();
+    if (!user || !profile.id) return;
     const today = new Date().toISOString().split('T')[0];
     
     if (profile.lastCheckInDate === today) return; // Already claimed today
@@ -350,15 +452,20 @@ export const useGameStore = create<GameState>((set, get) => ({
     const REWARDS = [0, 100, 200, 300, 400, 600, 800, 1000];
     const reward = REWARDS[newConsecutive] || 100;
 
-    await updateDoc(doc(db, "users", profile.id), {
-      coins: increment(reward),
-      lastCheckInDate: today,
-      consecutiveDays: newConsecutive
-    });
+    try {
+      await updateDoc(doc(db, "users", profile.id), {
+        coins: increment(reward),
+        lastCheckInDate: today,
+        consecutiveDays: newConsecutive
+      });
+    } catch (e) {
+      console.error("Error claiming check-in", e);
+    }
   },
 
   claimMissionReward: async (missionId) => {
-    const { profile } = get();
+    const { profile, user } = get();
+    if (!user || !profile.id) return;
     const mission = profile.dailyMissions.find(m => m.id === missionId);
     
     if (!mission || mission.claimed || mission.progress < mission.target) return;
@@ -384,9 +491,12 @@ export const useGameStore = create<GameState>((set, get) => ({
   setIsRewardsModalOpen: (val) => set({ isRewardsModalOpen: val }),
   rewardsTab: "checkin",
   setRewardsTab: (tab) => set({ rewardsTab: tab }),
+
+  networkError: null,
+  setNetworkError: (networkError) => set({ networkError }),
   
   logout: async () => {
-    const { unsubscribeProfile } = get();
+    const { unsubscribeProfile, user } = get();
     if (unsubscribeProfile) unsubscribeProfile();
 
     try {
@@ -403,33 +513,35 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   updateProfile: async (updates) => {
-    const { profile, isProfileLoaded } = get();
-    if (!isProfileLoaded || !profile.id) return;
+    const { profile, isProfileLoaded, setNetworkError, user } = get();
+    if (!assertAuth("store updateProfile")) return;
+    if (!user || !isProfileLoaded || !profile.id) return;
 
     try {
-      // Sincronizar email de login se o nome for alterado
-      if (updates.name && auth.currentUser) {
-        const cleanName = updates.name.replace(/\s+/g, '').toLowerCase();
-        const newEmail = `${cleanName}@game.com`;
-        try {
-          await updateEmail(auth.currentUser, newEmail);
-        } catch (e) {
-          console.error("Erro ao sincronizar email de login", e);
-        }
-      }
-      
-      // We DO NOT set the local profile state here manually.
-      // We let the onSnapshot in loadProfileWithId handle the update
-      // ensuring the UI reflects the true state of the database.
       await updateDoc(doc(db, "users", profile.id), updates);
-    } catch (error) {
+      
+      // If recoveryEmail is being updated, also update the recoveryEmails collection
+      if (updates.recoveryEmail && profile.name) {
+        await saveRecoveryEmail(profile.name, updates.recoveryEmail, profile.id);
+      } else if (updates.name && profile.recoveryEmail) {
+        // If name is being updated, we should update the entry too
+        await saveRecoveryEmail(updates.name, profile.recoveryEmail, profile.id);
+      }
+
+      setNetworkError(null);
+    } catch (error: any) {
       console.error("Error updating profile", error);
+      if (error.code === 'unavailable' || !window.navigator.onLine) {
+        setNetworkError("Parece que você está offline. As alterações serão salvas assim que a conexão voltar.");
+      } else {
+        setNetworkError("Erro ao sincronizar dados com a central galáctica.");
+      }
     }
   },
 
   gainCoins: async (amount) => {
-    const { profile } = get();
-    if (profile.role !== 'admin' || !profile.id) return; 
+    const { profile, user } = get();
+    if (!user || profile.role !== 'admin' || !profile.id) return; 
     try {
       await updateDoc(doc(db, "users", profile.id), {
         coins: increment(amount)
@@ -440,8 +552,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   saveMatchResults: async ({ coins, score, enemies = 0, newUnlocks = [] }) => {
-    const { profile, isProfileLoaded } = get();
-    if (!isProfileLoaded || !profile.id) return;
+    const { profile, isProfileLoaded, user } = get();
+    if (!user || !isProfileLoaded || !profile.id) return;
 
     try {
       const docRef = doc(db, "users", profile.id);
@@ -493,7 +605,11 @@ export const useGameStore = create<GameState>((set, get) => ({
         updates.unlockedSkins = combined;
       }
 
+    try {
       await updateDoc(docRef, updates);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `users/${profile.id}/match`);
+    }
       
       // Atomic local update: Add coins to profile and clear session coins 
       // simultaneously. This prevents the HUD from "dipping" while waiting 
@@ -548,14 +664,45 @@ export const useGameStore = create<GameState>((set, get) => ({
   isAdminOpen: false,
   gameMode: "classic",
   setGameMode: (gameMode) => set({ gameMode }),
+
+  // Cyclical Difficulty Initial Values
+  bossLevel: 1,
+  cycleScore: 0,
+  baseSpeed: 2.5, // baseSpeedInitial
+  isBossActive: false,
+  BOSS_INTERVAL: 10000,
+  nextBossScore: 10000,
+
+  resetCycle: () => set((state) => ({
+    cycleScore: 0,
+    isBossActive: false,
+    bossLevel: state.bossLevel + 1,
+    baseSpeed: 2.5 + ((state.bossLevel + 1) * 0.3),
+    nextBossScore: state.currentScore + 10000
+  })),
+
+  incrementCycleScore: (amount) => set((state) => ({
+    cycleScore: state.cycleScore + amount
+  })),
+
+  setBossActive: (val) => set({ isBossActive: val }),
+
+  fullResetDifficulty: () => set({
+    bossLevel: 1,
+    cycleScore: 0,
+    baseSpeed: 2.5,
+    isBossActive: false,
+    nextBossScore: 10000
+  }),
+
   lastProcessedTimestamp: null,
   lastGift: null,
   setLastGift: async (lastGift) => {
     set({ lastGift });
     // Differentiate: Only clear Firestore if we are acknowledging (setting to null)
     if (!lastGift) {
-      const { profile } = get();
-      if (profile.id) {
+      const { profile, user } = get();
+      if (user && profile.id) {
         try {
           const { deleteField } = await import('firebase/firestore');
           await updateDoc(doc(db, "users", profile.id), {
@@ -584,10 +731,12 @@ export const useGameStore = create<GameState>((set, get) => ({
   isHost: false,
   roomStatus: null,
   roomUnsubscribe: null as (() => void) | null,
+  tempAuthUser: null,
 
   createRoom: async (isPublic) => {
-    const { profile } = get();
-    if (!profile.id) return;
+    const { profile, user } = get();
+    if (!assertAuth("store createRoom")) return;
+    if (!user || !profile.id) return;
 
     // Generate 4-digit code
     const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -614,6 +763,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       });
 
       const unsub = onSnapshot(roomRef, (snap) => {
+        if (!auth.currentUser) {
+          unsub();
+          return;
+        }
         if (!snap.exists()) {
           get().leaveRoom();
           return;
@@ -637,6 +790,11 @@ export const useGameStore = create<GameState>((set, get) => ({
             gameStatus: "playing"
           });
         }
+      }, (err) => {
+        console.error("Room snapshot error (host):", err);
+        const { roomUnsubscribe } = get();
+        if (roomUnsubscribe) roomUnsubscribe();
+        set({ roomUnsubscribe: null, roomCode: null, screen: "menu" });
       });
 
       set({ 
@@ -652,8 +810,9 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   joinRoom: async (code) => {
-    const { profile } = get();
-    if (!profile.id) return;
+    const { profile, user } = get();
+    if (!assertAuth("store joinRoom")) return;
+    if (!user || !profile.id) return;
 
     const roomRef = doc(db, "rooms", code.toUpperCase());
     const roomSnap = await getDoc(roomRef);
@@ -678,6 +837,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       });
 
       const unsub = onSnapshot(roomRef, (snap) => {
+        if (!auth.currentUser) {
+          unsub();
+          return;
+        }
         if (!snap.exists()) {
           get().leaveRoom();
           return;
@@ -700,6 +863,11 @@ export const useGameStore = create<GameState>((set, get) => ({
             gameStatus: "playing"
           });
         }
+      }, (err) => {
+        console.error("Room snapshot error (guest):", err);
+        const { roomUnsubscribe } = get();
+        if (roomUnsubscribe) roomUnsubscribe();
+        set({ roomUnsubscribe: null, roomCode: null, screen: "menu" });
       });
 
       set({ 
@@ -716,19 +884,23 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   leaveRoom: async () => {
-    const { roomCode, isHost, roomUnsubscribe, profile } = get();
+    const { roomCode, isHost, roomUnsubscribe, user } = get();
     if (roomUnsubscribe) roomUnsubscribe();
     
-    if (roomCode) {
+    if (roomCode && user) {
       const roomRef = doc(db, "rooms", roomCode);
-      if (isHost) {
-        const { deleteDoc } = await import('firebase/firestore');
-        await deleteDoc(roomRef);
-      } else {
-        await updateDoc(roomRef, {
-          guestId: null,
-          status: 'waiting'
-        });
+      try {
+        if (isHost) {
+          const { deleteDoc } = await import('firebase/firestore');
+          await deleteDoc(roomRef);
+        } else {
+          await updateDoc(roomRef, {
+            guestId: null,
+            status: 'waiting'
+          });
+        }
+      } catch (e) {
+        console.error("Error leaving room", e);
       }
     }
 
@@ -742,8 +914,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   startGameFromLobby: async () => {
-    const { roomCode, isHost, roomStatus } = get();
-    if (!isHost || !roomCode || roomStatus !== 'ready') return;
+    const { roomCode, isHost, roomStatus, user } = get();
+    if (!user || !isHost || !roomCode || roomStatus !== 'ready') return;
 
     const roomRef = doc(db, "rooms", roomCode);
     await updateDoc(roomRef, { status: 'starting' });
@@ -774,12 +946,13 @@ export const useGameStore = create<GameState>((set, get) => ({
   setIsPaused: (val) => set({ isPaused: val }),
   setIsSettingsOpen: (val) => set({ isSettingsOpen: val }),
   setIsAdminOpen: (val) => {
-    if (val && get().profile.role !== 'admin') return;
+    const { profile, user } = get();
+    if (val && (!user || profile.role !== 'admin')) return;
     set({ isAdminOpen: val });
   },
   transferCoins: async (targetUserId, amount, message) => {
-    const { profile } = get();
-    if (!profile.id || profile.coins < amount) throw new Error("Recursos insuficientes");
+    const { profile, user } = get();
+    if (!user || !profile.id || profile.coins < amount) throw new Error("Recursos insuficientes");
     
     try {
       const targetRef = doc(db, "users", targetUserId);
@@ -807,9 +980,43 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
   },
 
+  redeemGiftCode: async (giftCode: string) => {
+    const { profile, user } = get();
+    if (!user || !profile.id) throw new Error("Usuário não autenticado");
+
+    const code = giftCode.trim().toUpperCase();
+    if (profile.redeemedCodes?.includes(code)) {
+      return { success: false, message: "Você já resgatou este código!" };
+    }
+
+    // Fixed code definitions
+    const GIFT_CODES: Record<string, number> = {
+      "START2026": 2000,
+      "GALAXIA": 1000,
+      "PILOTO": 500,
+      "ESTELAR": 1500
+    };
+
+    if (GIFT_CODES[code]) {
+      const reward = GIFT_CODES[code];
+      try {
+        await updateDoc(doc(db, "users", profile.id), {
+          coins: increment(reward),
+          redeemedCodes: arrayUnion(code)
+        });
+        return { success: true, message: `Sucesso! Você recebeu ${reward} moedas.`, reward };
+      } catch (e) {
+        console.error("Erro ao resgatar código", e);
+        return { success: false, message: "Erro ao processar resgate." };
+      }
+    }
+
+    return { success: false, message: "Código inválido ou expirado." };
+  },
+
   spendCoins: async (amount) => {
-    const { profile } = get();
-    if (!profile.id || profile.coins < amount) return;
+    const { profile, user } = get();
+    if (!user || !profile.id || profile.coins < amount) return;
     try {
       await updateDoc(doc(db, "users", profile.id), {
         coins: increment(-amount)
@@ -820,9 +1027,10 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   purchaseWeapon: async (weaponId: string, cost: number) => {
-    const { profile, spendCoins } = get();
-    if (profile.coins < cost) return;
+    const { profile, spendCoins, user } = get();
+    if (!user || profile.coins < cost) return;
     await spendCoins(cost);
+    if (!profile.id) return;
     await updateDoc(doc(db, "users", profile.id), {
       unlockedWeapons: arrayUnion(weaponId),
       equippedWeapon: weaponId
@@ -830,8 +1038,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   purchaseUpgrade: async (upgradeId, cost) => {
-    const { profile } = get();
-    if (!profile.id || profile.coins < cost) return;
+    const { profile, user } = get();
+    if (!user || !profile.id || profile.coins < cost) return;
     const currentLevel = (profile.upgrades as any)[upgradeId] || 1;
     if (currentLevel >= 15) return;
 
@@ -846,8 +1054,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   purchaseSkin: async (skinId, cost) => {
-    const { profile } = get();
-    if (!profile.id || profile.coins < cost) return;
+    const { profile, user } = get();
+    if (!user || !profile.id || profile.coins < cost) return;
     if (profile.unlockedSkins.includes(skinId)) return;
 
     try {
@@ -861,8 +1069,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   adminSetCoins: async (amount) => {
-    const { profile } = get();
-    if (!profile.id || profile.role !== 'admin') return;
+    const { profile, user } = get();
+    if (!user || !profile.id || profile.role !== 'admin') return;
     try {
       // Admin is the only one who can set absolute values
       await updateDoc(doc(db, "users", profile.id), {
@@ -874,8 +1082,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   adminUnlockAll: async () => {
-    const { profile } = get();
-    if (!profile.id || profile.role !== 'admin') return;
+    const { profile, user } = get();
+    if (!user || !profile.id || profile.role !== 'admin') return;
     
     const ALL_SKINS = ["basic", "interceptor", "phantom", "vanguard", "titan", "nebula", "phoenix", "obsidian", "galaxy"];
     const ALL_WEAPONS = ["laser_basic", "triple_shot", "plasma_cannon"];
@@ -889,7 +1097,338 @@ export const useGameStore = create<GameState>((set, get) => ({
     } catch (e) {
       console.error("Admin Unlock All Error", e);
     }
-  }
+  },
+
+  changePassword: async (oldPass, newPass) => {
+    const { user } = get();
+    if (!user || !user.email) throw new Error("Usuário não autenticado");
+    
+    try {
+      const credential = EmailAuthProvider.credential(user.email, oldPass);
+      const { reauthenticateWithCredential, updatePassword } = await import('firebase/auth');
+      await reauthenticateWithCredential(user, credential);
+      await updatePassword(user, newPass);
+    } catch (error: any) {
+      console.error("Erro ao alterar senha", error);
+      if (error.code === 'auth/wrong-password') throw new Error("Senha antiga incorreta");
+      if (error.code === 'auth/too-many-requests') throw new Error("Muitas tentativas. Tente mais tarde.");
+      throw error;
+    }
+  },
+
+  reauthenticate: async (password: string) => {
+    const { user } = get();
+    if (!user || !user.email) throw new Error("Usuário não autenticado");
+    try {
+      const { reauthenticateWithCredential } = await import('firebase/auth');
+      const credential = EmailAuthProvider.credential(user.email, password);
+      await reauthenticateWithCredential(user, credential);
+      console.log("Reautenticação realizada com sucesso.");
+    } catch (error: any) {
+      console.error("Erro na reautenticação", error);
+      if (error.code === 'auth/wrong-password') throw new Error("Senha incorreta.");
+      if (error.code === 'auth/user-not-found') throw new Error("Usuário não encontrado.");
+      throw error;
+    }
+  },
+
+  // Security & Recovery
+  sendPasswordReset: async (username: string) => {
+    try {
+      const cleanUsername = username.toLowerCase().trim();
+      
+      // Generate 6-digit code here in the frontend to pass to backend and use in EmailJS
+      const code = Math.floor(100000 + Math.random() * 900000).toString();
+
+      // Call API to get email AND save the code via Admin SDK (bypassing rules)
+      const response = await fetch('/api/auth/get-recovery-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pilotName: username, code })
+      });
+
+      if (!response.ok) {
+        const errData = await response.json();
+        throw new Error(errData.error || "Piloto não encontrado");
+      }
+
+      const { email: targetEmail } = await response.json();
+
+      if (!targetEmail) {
+        console.error("[RECOVERY] Recovery email vazio para", cleanUsername);
+        throw new Error("E-mail de recuperação não encontrado.");
+      }
+
+      console.log("[RECOVERY] Username:", cleanUsername);
+      console.log("[RECOVERY] Email:", targetEmail);
+      console.log("[RECOVERY] Código:", code);
+
+      // Send email using EmailJS
+      const serviceId = "service_k28yo5e";
+      const templateId = "template_m0n3z7m"; 
+      const publicKey = "YTVYsjFCSiU7hH01b";
+
+      const templateParams = {
+        to_email: targetEmail,
+        username: username,
+        code: code,
+      };
+
+      try {
+        const res = await emailjs.send(serviceId, templateId, templateParams, publicKey);
+        console.log("[EMAILJS] Código enviado com sucesso:", res);
+      } catch (emailError: unknown) {
+        console.error("[EMAILJS] Erro ao enviar email:", emailError);
+        throw new Error("Falha ao enviar email via EmailJS");
+      }
+
+      // Bypass log for testing
+      console.warn(`[BYPASS] Code for UI entry: ${code}`);
+
+      return targetEmail;
+    } catch (error: unknown) {
+      console.error("Erro ao enviar reset", error);
+      throw error;
+    }
+  },
+
+  verifyRecoveryCode: async (username: string, code: string) => {
+    try {
+      const cleanUsername = username.toLowerCase().trim();
+      
+      const response = await fetch('/api/auth/verify-recovery-code', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          username: cleanUsername,
+          code: code
+        }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || "Código inválido ou erro no servidor.");
+      }
+
+      const data = await response.json();
+
+      // Active temporary session
+      set({ 
+        tempAuthUser: { 
+          username: cleanUsername, 
+          isTemporary: true,
+          uid: data.uid
+        } 
+      });
+
+      return true;
+    } catch (error: unknown) {
+      console.error("Erro ao verificar código", error);
+      throw error;
+    }
+  },
+
+  resetPassword: async (newPass: string) => {
+    const { tempAuthUser } = get();
+    
+    // Validar sessão temporária antes da troca
+    if (!tempAuthUser || !tempAuthUser.isTemporary) {
+      throw new Error("Sessão inválida para redefinição de senha");
+    }
+
+    if (!tempAuthUser.uid) {
+      throw new Error("ID de usuário não encontrado na sessão.");
+    }
+
+    try {
+      const response = await fetch('/api/auth/reset-password', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          uid: tempAuthUser.uid,
+          novaSenha: newPass,
+        }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || "Falha ao resetar senha via servidor.");
+      }
+
+      console.log(`[RECOVERY] Senha alterada com sucesso via API para UID: ${tempAuthUser.uid}`);
+      
+      // Cleanup temporary session
+      set({ tempAuthUser: null });
+    } catch (error: unknown) {
+      console.error("Erro ao resetar senha", error);
+      throw error;
+    }
+  },
+
+  convertAnonymousAccount: async (username, password, recoveryEmail?: string) => {
+    const { user } = get();
+    if (!user) throw new Error("Usuário não autenticado");
+    
+    const trimmedUsername = username.trim();
+    const fakeEmail = `${trimmedUsername.toLowerCase()}@game.com`;
+    const credential = EmailAuthProvider.credential(fakeEmail, password);
+    
+    try {
+      if (user.isAnonymous) {
+        await linkWithCredential(user, credential);
+      }
+      
+      // After linking, we update the profile name and recovery email in Firestore
+      await get().updateProfile({ 
+        name: username,
+        recoveryEmail: recoveryEmail || ""
+      });
+
+      // Save to global recovery mapping
+      if (recoveryEmail) {
+        await saveRecoveryEmail(username, recoveryEmail, user.uid);
+      }
+
+      // Send verification email after conversion
+      if (recoveryEmail) {
+        await get().sendVerificationEmail(recoveryEmail);
+      }
+    } catch (error) {
+      console.error("Erro ao converter conta", error);
+      throw error;
+    }
+  },
+
+  sendVerificationEmail: async (userData: string | { recoveryEmail: string }) => {
+    const { profile, user } = get();
+    
+    // Suporte para receber o objeto ou a string diretamente
+    const email = typeof userData === 'string' ? userData : userData?.recoveryEmail;
+
+    if (!email || !email.includes('@')) {
+      console.error("Tentativa de envio de e-mail inválida:", { email, pid: profile.id, user: user?.uid });
+      return;
+    }
+
+    if (!user || !profile.id) {
+      console.error("Usuário não autenticado no store");
+      return;
+    }
+
+    // Generate 6-digit verification code
+    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    
+    try {
+      await updateDoc(doc(db, "users", profile.id), {
+        verificationCode: code
+      });
+
+      const serviceId = "service_k28yo5e";
+      const templateId = "template_m24142s";
+      const publicKey = "YTVYsjFCSiU7hH01b";
+
+      const templateParams = {
+        to_email: email,
+        username: profile.name,
+        code: code,
+        reply_to: 'suporte@space-interceptor.com'
+      };
+
+      console.log("Destinatário configurado como:", email);
+
+      await emailjs.send(serviceId, templateId, templateParams, publicKey);
+      
+      console.log(`[EMAILJS] Verification email sent successfully to ${email}`);
+    } catch (e: unknown) {
+      const err = e as { text?: string; message?: string };
+      console.error("[EMAILJS FATAL]", err?.text || err?.message || err);
+    }
+  },
+
+  verifyEmailCode: async (code: string) => {
+    const { profile, user } = get();
+    if (!user || !profile.id) return false;
+
+    try {
+      const docSnap = await getDoc(doc(db, "users", profile.id));
+      if (docSnap.exists()) {
+        const data = docSnap.data();
+        if (data.verificationCode === code) {
+          await updateDoc(doc(db, "users", profile.id), {
+            isVerified: true,
+            verificationCode: null
+          });
+          return true;
+        }
+      }
+    } catch (e) {
+      console.error("Erro ao verificar código", e);
+    }
+    return false;
+  },
+
+  deleteAccount: async (password: string) => {
+    const { profile, unsubscribeProfile, user: storeUser, isAuthReady } = get();
+    
+    // Total Guard
+    if (!isAuthReady || !storeUser || !profile.id) throw new Error("Operação negada: Falha de autenticação sincronizada.");
+    
+    // Safety check: UID must match Profile ID
+    if (storeUser.uid !== profile.id) throw new Error("Inconsistência de segurança detectada: UID mismatch.");
+
+    const user = storeUser;
+
+    try {
+      if (!user.isAnonymous) {
+        // 1. Reautenticação obrigatória
+        const { EmailAuthProvider, reauthenticateWithCredential } = await import("firebase/auth");
+        
+        // Usamos o padrão de e-mail que o sistema gera no AuthScreen
+        const accountEmail = user.email || `${profile.name.toLowerCase().trim()}@game.com`;
+        
+        console.log("DEBUG: Reautenticando para exclusão:", { email: accountEmail });
+        const credential = EmailAuthProvider.credential(accountEmail, password);
+        await reauthenticateWithCredential(user, credential);
+      }
+
+      const { deleteUser } = await import("firebase/auth");
+      const { deleteDoc } = await import("firebase/firestore");
+      const userDocRef = doc(db, "users", profile.id);
+
+      if (unsubscribeProfile) unsubscribeProfile();
+
+      // 2. Deletar documento FISICAMENTE (Garante que regras permitam enquanto logado)
+      console.log("DEBUG: Deletando documentos do Firestore...");
+      await deleteDoc(userDocRef);
+
+      // 3. Deletar do Auth
+      console.log("DEBUG: Deletando usuário do Auth...");
+      await deleteUser(user);
+
+      // 4. Reset do estado
+      set({
+        profile: defaultProfile,
+        isProfileLoaded: false,
+        unsubscribeProfile: null,
+        screen: "auth"
+      });
+      console.log("Conta removida com sucesso de todos os sistemas.");
+    } catch (error: unknown) {
+      console.error("ERRO CRITICAL NA EXCLUSÃO:", error);
+      const err = error as { code?: string; message?: string };
+      if (err.code === 'auth/wrong-password') {
+        throw new Error("Senha incorreta. Operação abortada pela segurança.");
+      }
+      if (err.code === 'auth/requires-recent-login') {
+         throw new Error("Sessão expirada. Saia e entre novamente para concluir a exclusão.");
+      }
+      throw new Error(err.message || "Erro desconhecido na exclusão.");
+    }
+  },
 }));
 
 export interface DailyMission {

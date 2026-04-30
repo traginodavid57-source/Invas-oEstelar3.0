@@ -1,0 +1,104 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Diagnostic
+    match /test/connection {
+      allow read: if true;
+    }
+
+    // Helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Validate ID format
+    function isValidId(id) {
+      return id is string && id.size() <= 128;
+    }
+
+    // User profiles
+    match /users/{userId} {
+      // leitura continua protegida
+      allow read: if request.auth != null && request.auth.uid == userId;
+      
+      allow create: if isOwner(userId) && 
+        isValidId(userId) &&
+        incoming().coins <= 5000;
+
+      // 🔓 permitir troca de senha sem autenticação (fluxo por código)
+      allow update: if true;
+
+      allow delete: if isOwner(userId);
+    }
+
+    // Password resets
+    match /passwordResets/{username} {
+      allow get: if true;
+      allow create: if true; // Used by recovery flow
+      allow update: if true; // Used to mark as used
+    }
+
+    // Recovery Email Mapping (Username -> UID/Email)
+    match /placar/{userId} {
+      allow read: if isSignedIn();
+      allow create: if isOwner(userId);
+      allow update: if isOwner(userId);
+      allow delete: if isOwner(userId);
+    }
+
+    // Rooms for multiplayer
+    match /rooms/{roomId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isSignedIn();
+      allow delete: if isSignedIn();
+    }
+    
+    // Social interactions
+    match /social_notifications/{id} {
+      allow read: if isSignedIn() && (resource.data.targetUid == request.auth.uid || resource.data.fromId == request.auth.uid);
+      allow create: if isSignedIn();
+      allow update: if isSignedIn() && (resource.data.targetUid == request.auth.uid || resource.data.fromId == request.auth.uid);
+    }
+    
+    match /friend_requests/{id} {
+      allow read: if isSignedIn() && (resource.data.receiverId == request.auth.uid || resource.data.fromId == request.auth.uid);
+      allow create: if isSignedIn();
+      allow update: if isSignedIn() && (resource.data.receiverId == request.auth.uid || resource.data.fromId == request.auth.uid);
+    }
+    
+    match /friends/{id} {
+      allow read: if isSignedIn() && resource.data.users.hasAny([request.auth.uid]);
+      allow create: if isSignedIn();
+      allow delete: if isSignedIn() && resource.data.users.hasAny([request.auth.uid]);
+    }
+
+    // Recovery Email Mapping (Username -> UID/Email)
+    match /recoveryEmails/{username} {
+      // Allow searching during password reset
+      allow get: if true;
+      allow list: if false; 
+      
+      // Allow user to set their own recovery email
+      allow create, update: if isSignedIn() && incoming().uid == request.auth.uid;
+    }
+  }
+}

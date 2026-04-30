@@ -6,11 +6,12 @@ import { motion, AnimatePresence } from "motion/react";
 import { Users, Globe, Lock, Plus, ArrowLeft, Loader2, Play, Search, Shield } from "lucide-react";
 import { useState, useEffect } from "react";
 import { collection, query, where, onSnapshot, orderBy, limit } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { db, auth } from "@/lib/firebase";
+import { assertAuth } from "@/lib/firestore-debug";
 
 export default function MultiplayerHub() {
   const { 
-    setScreen, createRoom, joinRoom 
+    setScreen, createRoom, joinRoom, user, isAuthReady
   } = useGameStore();
 
   const [isJoinModalOpen, setIsJoinModalOpen] = useState(false);
@@ -21,6 +22,10 @@ export default function MultiplayerHub() {
   const [isLoadingRooms, setIsLoadingRooms] = useState(true);
 
   useEffect(() => {
+    if (!user || !isAuthReady) return;
+
+    if (!assertAuth("MultiplayerHub Rooms Listener")) return;
+
     // Query for public rooms that are waiting for players
     const roomsQuery = query(
       collection(db, "rooms"),
@@ -31,6 +36,10 @@ export default function MultiplayerHub() {
     );
 
     const unsub = onSnapshot(roomsQuery, (snap) => {
+      if (!useGameStore.getState().user) {
+        unsub();
+        return;
+      }
       const rooms = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
       setPublicRooms(rooms);
       setIsLoadingRooms(false);
@@ -40,7 +49,7 @@ export default function MultiplayerHub() {
     });
 
     return () => unsub();
-  }, []);
+  }, [isAuthReady, user?.uid]);
 
   const handleJoin = async (code: string) => {
     setIsJoining(true);
@@ -161,7 +170,7 @@ export default function MultiplayerHub() {
                                     {room.hostAvatar || "👨‍🚀"}
                                 </div>
                                 <div className="flex flex-col">
-                                    <span className="text-xs font-black text-white uppercase tracking-wide group-hover:text-[#00ffaa] transition-colors">{room.hostName}'s Room</span>
+                                    <span className="text-xs font-black text-white uppercase tracking-wide group-hover:text-[#00ffaa] transition-colors">{room.hostName}&apos;s Room</span>
                                     <div className="flex items-center gap-2 mt-1">
                                         <span className="text-[8px] font-black text-white/40 uppercase bg-white/5 px-2 py-0.5 rounded-full">Código: {room.id}</span>
                                         <span className="text-[8px] font-bold text-[#00ffaa] uppercase flex items-center gap-1">

@@ -12,22 +12,34 @@ import LobbyScreen from '@/components/LobbyScreen';
 import MultiplayerHub from '@/components/MultiplayerHub';
 import AuthScreen from '@/components/AuthScreen';
 import GlobalHUD from '@/components/GlobalHUD';
+import NetworkNotice from '@/components/NetworkNotice';
 import { useEffect, useState } from 'react';
 
 export default function Home() {
-  const { screen } = useGameStore();
+  const { screen, isAuthReady, initAuth } = useGameStore();
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setMounted(true);
-  }, []);
+    initAuth();
+  }, [initAuth]);
 
-  if (!mounted) {
-    return <div className="w-full h-screen bg-[#05020a]" />;
+  if (!mounted || !isAuthReady) {
+    return (
+      <div className="w-full h-screen bg-[#05020a] flex items-center justify-center">
+        <div className="flex flex-col items-center gap-4">
+          <div className="w-12 h-12 border-4 border-[#c084fc]/20 border-t-[#c084fc] rounded-full animate-spin" />
+          <p className="text-[#c084fc] font-mono text-xs animate-pulse uppercase tracking-widest">
+            Iniciando Protocolos...
+          </p>
+        </div>
+      </div>
+    );
   }
 
   return (
     <main className="w-full h-[100dvh] relative overflow-hidden flex flex-col">
+      <NetworkNotice />
       {screen !== 'auth' && <GlobalHUD />}
       
       {/* Main Screen Router */}

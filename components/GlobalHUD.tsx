@@ -23,6 +23,7 @@ import {
   getDoc, 
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { assertAuth } from "@/lib/firestore-debug";
 import { SKINS_CONFIG } from "@/lib/skins";
 import { useSocial } from "@/providers/SocialProvider";
 
@@ -51,6 +52,7 @@ export default function GlobalHUD() {
     updateProfile,
     gainCoins,
     gameMode,
+    isBossActive,
     bossHp,
     bossMaxHp,
     multiplayer,
@@ -268,7 +270,7 @@ export default function GlobalHUD() {
 
         {/* Boss HP Bar */}
         <AnimatePresence>
-          {screen === "game" && gameMode === "boss" && bossMaxHp > 0 && (
+          {screen === "game" && isBossActive && bossHp > 0 && bossMaxHp > 0 && (
             <motion.div
               initial={{ y: -100, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
@@ -277,13 +279,13 @@ export default function GlobalHUD() {
             >
               <div className="flex flex-col gap-1.5">
                 <div className="flex justify-between items-end">
-                   <span className="text-red-500 font-black uppercase tracking-[0.2em] text-xs drop-shadow-[0_0_8px_rgba(255,0,0,0.4)]">Meteoro Titã</span>
-                   <span className="text-white/60 font-mono text-[10px]">{Math.ceil(bossHp)} / {bossMaxHp} HP</span>
+                   <span className="text-red-500 font-black uppercase tracking-[0.2em] text-xs drop-shadow-[0_0_8px_rgba(255,0,0,0.4)]">{gameMode === "classic" ? "CHEFE GALÁCTICO" : "Meteoro Titã"}</span>
+                   <span className="text-white/60 font-mono text-[10px]">{Math.max(0, Math.ceil(bossHp))} / {bossMaxHp} HP</span>
                 </div>
                 <div className="w-full h-3 bg-black/60 rounded-full border border-red-500/30 overflow-hidden shadow-[0_0_15px_rgba(255,0,0,0.2)]">
                   <motion.div 
                     initial={{ width: "100%" }}
-                    animate={{ width: `${(bossHp / bossMaxHp) * 100}%` }}
+                    animate={{ width: `${Math.min(100, Math.max(0, (bossHp / bossMaxHp) * 100))}%` }}
                     className="h-full bg-gradient-to-r from-red-600 to-red-400"
                   />
                 </div>
@@ -464,10 +466,49 @@ export default function GlobalHUD() {
                   </div>
                 </div>
 
-                <div className="mt-4 pt-4 border-t border-white/10 flex flex-col items-center justify-center relative">
-                     <span className="text-xs text-white/40 font-mono tracking-widest flex items-center gap-2 mb-2">
-                       <Globe className="w-3 h-3 text-[#00ffaa]" /> Firebase Integrado
-                     </span>
+                <div className="mt-4 pt-4 border-t border-white/10 flex flex-col items-center justify-center relative gap-4">
+                  {/* Telegram Button */}
+                  <a
+                    href="https://t.me/+ldos5lqiAktkMjEx"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full bg-[#229ED9]/20 hover:bg-[#229ED9]/30 border border-[#229ED9]/40 rounded-xl py-3 flex items-center justify-center gap-2 text-[#229ED9] transition-all group pointer-events-auto"
+                  >
+                    <Globe className="w-5 h-5 group-hover:rotate-12 transition-transform" />
+                    <span className="font-bold text-xs uppercase tracking-widest">Comunidade Telegram</span>
+                  </a>
+
+                  {/* Gift Code Redemption */}
+                  <div className="w-full flex flex-col gap-2">
+                    <span className="text-[10px] text-white/40 uppercase tracking-widest font-bold">Código de Presente</span>
+                    <div className="flex gap-2">
+                      <input
+                        id="giftCodeInput"
+                        placeholder="EX: START2026"
+                        className="flex-1 bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-white text-[10px] font-mono focus:outline-none focus:border-[#c084fc]/50 transition-colors"
+                      />
+                      <Button
+                        variant="secondary"
+                        className="px-4 py-2 text-[8px] h-auto whitespace-nowrap"
+                        onClick={async () => {
+                          const input = document.getElementById('giftCodeInput') as HTMLInputElement;
+                          const code = input.value.trim();
+                          if (!code) return;
+                          
+                          const { redeemGiftCode } = useGameStore.getState();
+                          const result = await redeemGiftCode(code);
+                          window.alert(result.message);
+                          if (result.success) input.value = '';
+                        }}
+                      >
+                        RESGATAR
+                      </Button>
+                    </div>
+                  </div>
+
+                  <span className="text-xs text-white/40 font-mono tracking-widest flex items-center gap-2">
+                    <Globe className="w-3 h-3 text-[#00ffaa]" /> Firebase Integrado
+                  </span>
                       {profile.role === 'admin' && (
                         <button
                            onClick={() => {
@@ -601,6 +642,7 @@ export default function GlobalHUD() {
 
                       if (id && amt > 0) {
                         try {
+                           if (!assertAuth("GlobalHUD admin gift")) return;
                            const targetRef = doc(db, "users", id);
                            const targetSnap = await getDoc(targetRef);
                            if (!targetSnap.exists()) {

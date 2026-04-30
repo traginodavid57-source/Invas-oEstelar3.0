@@ -3,30 +3,87 @@
 import { useEffect, useRef, useState } from "react";
 import { useGameStore } from "@/lib/store";
 import { SKINS_CONFIG } from "@/lib/skins";
-import { db } from "@/lib/firebase";
+import { db, auth } from "@/lib/firebase";
+import { assertAuth } from "@/lib/firestore-debug";
 import { doc, onSnapshot, updateDoc, increment, serverTimestamp } from "firebase/firestore";
 import { AnimatePresence, motion } from "motion/react";
 import { Zap, Shield, Coins } from "lucide-react";
 import Button from "./ui/Button";
 
+interface Card {
+  id: string;
+  nome: string;
+  desc: string;
+}
+
+interface GameState {
+  pontuacao: number;
+  moedasColetadas: number;
+  nivel: number;
+  vidas: number;
+  rodando: boolean;
+  contadorFrames: number;
+  escudoAtivo: boolean;
+  framesEscudo: number;
+  MAX_FRAMES_ESCUDO: number;
+  estrelasFundo: any[];
+  tiros: any[];
+  partnerBullets: any[];
+  meteoros: any[];
+  aliens: any[];
+  powerups: any[];
+  particulas: any[];
+  velocidadeInimigoBase: number;
+  intervaloTiro: number;
+  chanceSpawnInimigo: number;
+  jogador: { x: number, y: number, largura: number, altura: number };
+  proximoMarco: number;
+  lastPointTime: number;
+  pontosAcumuladosTempo: number;
+  gameMode: string;
+  boss: any;
+  bossTimer: number;
+  bossSpawned: boolean;
+  bossTiros: any[];
+  canShoot: boolean;
+  extremeTimer: number;
+  resurrectionItem: any;
+  equipedWeapon: string;
+  nextRoulette: number;
+  baseHp: number;
+  baseMaxHp: number;
+  floatingTexts: any[];
+  lastTimeBonusFrames: number;
+  pvpSpawnQueue: number;
+  partnerPos: any;
+  lastBossSpawnScore: number;
+  isBossActiveLocal: boolean;
+}
+
 export default function GameCanvas({ active }: { active: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { 
     profile, setCurrentStats, setScreen, gameMode, setBossStats, 
-    phase, setPhase, setGameStatus, activeCards, addCard, multiplayer, setMultiplayer, updatePartnerPos,
-    setGameTimer, isHost
+    phase, setPhase, setGameStatus, activeCards, addCard, multiplayer, setMultiplayer, 
+    setGameTimer, isHost, user, isAuthReady,
+    bossLevel, cycleScore, baseSpeed, isBossActive, BOSS_INTERVAL, nextBossScore, resetCycle, incrementCycleScore, setBossActive, fullResetDifficulty
   } = useGameStore();
 
   const [showVictoryModal, setShowVictoryModal] = useState(false);
-  const [rewardCards, setRewardCards] = useState<any[]>([]);
+  const [rewardCards, setRewardCards] = useState<Card[]>([]);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
 
     // Multiplayer Sync
     useEffect(() => {
-      if (!multiplayer.sessionId || !profile.id) return;
+      if (!multiplayer.sessionId || !profile.id || !user || !isAuthReady) return;
+
+      if (!assertAuth("GameCanvas Room Listener")) return;
 
       const roomRef = doc(db, "rooms", multiplayer.sessionId);
       const unsub = onSnapshot(roomRef, (snap) => {
+         const currentUser = useGameStore.getState().user;
+         if (!currentUser) return;
+
          if (snap.exists()) {
             const data = snap.data();
             const isMeHost = data.hostId === profile.id;
@@ -97,7 +154,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
                }));
             }
 
-            if (!isHost && s && data.boss) {
+            if (s && data.boss) {
                if (data.boss.active) {
                   if (!s.boss) {
                      s.boss = { ...data.boss };
@@ -105,6 +162,8 @@ export default function GameCanvas({ active }: { active: boolean }) {
                   } else {
                      s.boss.x = data.boss.x;
                      s.boss.y = data.boss.y;
+                     // Only sync HP if it actually changed and we are not the one who just updated it 
+                     // or just always sync to keep truth in Firestore
                      s.boss.hp = data.boss.hp;
                      s.boss.maxHp = data.boss.maxHp;
                   }
@@ -119,6 +178,10 @@ export default function GameCanvas({ active }: { active: boolean }) {
                finalizarPartida(data.status === "victory");
             }
          }
+      }, (err) => {
+         console.error("Game Room Sync Error:", err);
+         setGameStatus("finished");
+         setScreen("menu");
       });
       return () => unsub();
     }, [multiplayer.sessionId, profile.id, isHost]);
@@ -172,7 +235,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
                    active: true,
                    x: s.boss.x,
                    y: s.boss.y,
-                   hp: s.boss.hp,
+                   // hp: s.boss.hp, // Host pushes position but not HP to allow Guest hits to accumulate
                    maxHp: s.boss.maxHp,
                    largura: s.boss.largura,
                    altura: s.boss.altura
@@ -191,7 +254,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
   }, [multiplayer.sessionId, profile.id, active, isHost]);
 
   // To keep track of states inside the hook without triggering re-renders
-  const gameState = useRef<any>({});
+  const gameState = useRef<GameState | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -211,7 +274,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
     const fireRateBase = Math.max(4, 18 - (upg.cadenciaTiro || 1) * 1.1); 
 
     /* eslint-disable @typescript-eslint/no-explicit-any */
-    const s = {
+    const s: GameState = {
       pontuacao: 0,
       moedasColetadas: 0,
       nivel: 1,
@@ -256,6 +319,8 @@ export default function GameCanvas({ active }: { active: boolean }) {
       lastTimeBonusFrames: 0,
       pvpSpawnQueue: 0,
       partnerPos: { x: window.innerWidth / 2, y: -100, targetX: window.innerWidth / 2, targetY: -100, weapon: "laser_basic" },
+      lastBossSpawnScore: 0,
+      isBossActiveLocal: false
     };
     gameState.current = s;
 
@@ -352,7 +417,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
 
     const desenharPartnerBullets = () => {
       if (!ctx || !s.partnerBullets) return;
-      for (let t of s.partnerBullets) {
+      for (const t of s.partnerBullets) {
         ctx.shadowColor = t.cor || "#00ffaa";
         ctx.shadowBlur = 15;
         ctx.fillStyle = t.cor || "#00ffaa";
@@ -610,7 +675,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
     };
 
     const desenharPowerups = () => {
-      for (let p of s.powerups) {
+      for (const p of s.powerups) {
         p.angulo += 0.05;
         p.pulso = Math.sin(s.contadorFrames * 0.1) * 5;
         ctx.shadowColor = p.cor;
@@ -671,7 +736,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
     };
 
     const desenharMeteoros = () => {
-      for (let m of s.meteoros) {
+      for (const m of s.meteoros) {
         ctx.save();
         ctx.translate(m.x + m.largura / 2, m.y + m.altura / 2);
         ctx.rotate(m.rotacao);
@@ -705,6 +770,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
       const weapon = s.equipedWeapon;
       somBeep(800, 0.05, 0.2);
 
+      // Use a slightly higher base damage for boss mode if needed, but let's stick to config-like values
       if (weapon === "laser_basic") {
         s.tiros.push({
           x: s.jogador.x + s.jogador.largura * 0.5 - 3,
@@ -714,7 +780,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
           velocidade: shotSpeed,
           vx: 0,
           cor: "#ffd700",
-          dano: 1,
+          dano: 2, // Increased from 1
         });
       } else if (weapon === "triple_shot") {
         for (let i = -1; i <= 1; i++) {
@@ -726,7 +792,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
              velocidade: shotSpeed * 0.9,
              vx: i * 2,
              cor: "#00ffaa",
-             dano: 0.8,
+             dano: 1.5, // Increased from 0.8
            });
         }
       } else if (weapon === "plasma_cannon") {
@@ -738,7 +804,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
           velocidade: shotSpeed * 0.55,
           vx: 0,
           cor: "#c084fc",
-          dano: 4,
+          dano: 6, // Increased from 4
           isPlasma: true
         });
       }
@@ -776,13 +842,14 @@ export default function GameCanvas({ active }: { active: boolean }) {
 
     const adicionarPontos = (qtd: number) => {
       s.pontuacao += qtd;
+      incrementCycleScore(qtd);
       setCurrentStats({ score: s.pontuacao, level: s.nivel });
-      // Gatilho: Aumente a velocidade dos meteoros apenas a cada 200 pontos
+      
+      // Traditional Level Up logic (optional, keeping it for non- BOSS modes or as extra flavor)
+      // but the main speed now comes from cycleScore
       let novoNivel = Math.floor(s.pontuacao / 200) + 1;
       if (novoNivel > s.nivel) {
         s.nivel = novoNivel;
-        s.velocidadeInimigoBase = 2.5 + (s.nivel - 1) * 0.35;
-        s.chanceSpawnInimigo = 0.02 + (s.nivel - 1) * 0.005;
         somBeep(1200, 0.4, 0.3); // Level up sound
         criarExplosao(canvas.width / 2, canvas.height / 2, "#44ffaa");
       }
@@ -855,6 +922,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
     };
 
     const resetGameState = () => {
+      fullResetDifficulty();
       s.pontuacao = 0;
       s.nivel = 1;
       s.rodando = true;
@@ -885,6 +953,8 @@ export default function GameCanvas({ active }: { active: boolean }) {
       s.chanceSpawnInimigo = 0.02 + (phase - 1) * 0.01;
       s.jogador.x = canvas.width / 2 - 32;
       s.boss = null;
+      s.isBossActiveLocal = false;
+      s.lastBossSpawnScore = 0;
       s.bossTimer = gameMode === "gold_rush" ? 45 : gameMode === "time_race" ? 15 : 30; // seconds
       s.bossSpawned = false;
       s.bossTiros = [];
@@ -1128,9 +1198,16 @@ export default function GameCanvas({ active }: { active: boolean }) {
 
       // Process enemies movement only if Host or Solo
       if (!multiplayer.isCoop || isHost) {
+        // Speed Formula: currentSpeed = baseSpeed + (cycleScore * speedFactor)
+        const speedFactor = 0.0005;
+        let currentSpeed = baseSpeed + (cycleScore * speedFactor);
+        
+        // During Boss difficulty reduces
+        if (isBossActive) currentSpeed *= 0.7;
+
         for (let i = s.meteoros.length - 1; i >= 0; i--) {
           const m = s.meteoros[i];
-          m.y += m.velocidadeY;
+          m.y += currentSpeed + (m.velocidadeY - s.velocidadeInimigoBase); // Adjusting relative to initial spawn speed
           m.x += m.velocidadeX;
           m.rotacao += m.velocidadeRotacao;
         }
@@ -1311,60 +1388,68 @@ export default function GameCanvas({ active }: { active: boolean }) {
          s.velocidadeInimigoBase += 0.2;
       }
 
-      // Boss Logic
-      if (s.gameMode === "boss") {
-        if (!s.bossSpawned) {
-          setGameTimer(Math.max(0, Math.ceil(s.bossTimer)));
-          if (s.bossTimer <= 0) {
-            s.bossSpawned = true;
-            const bossLife = 5000 + (phase - 1) * 2000;
-            s.boss = {
-              x: canvas.width / 2 - 100,
-              y: -200,
-              largura: 200,
-              altura: 200,
-              hp: bossLife,
-              maxHp: bossLife,
-              direcao: 1,
-              velocidade: 2 + (phase - 1) * 0.5,
-              lastShot: 0
-            };
-            setBossStats(s.boss.hp, s.boss.maxHp);
-          }
-        } else if (s.boss) {
-          // Boss Movement
-          if (s.boss.y < 100) s.boss.y += 2;
-          s.boss.x += s.boss.velocidade * s.boss.direcao;
-          if (s.boss.x <= 0 || s.boss.x + s.boss.largura >= canvas.width) {
-            s.boss.direcao *= -1;
+      // Boss Logic (Processed by both for drawing, host/solo for movement)
+      if (s.boss && s.isBossActiveLocal) {
+          // Boss Movement (Only Host or Solo)
+          if (!multiplayer.isCoop || isHost) {
+            if (s.boss.y < 100) s.boss.y += 2;
+            s.boss.x += s.boss.velocidade * s.boss.direcao;
+            if (s.boss.x <= 0 || s.boss.x + s.boss.largura >= canvas.width) {
+              s.boss.direcao *= -1;
+            }
+
+            // Boss Shooting
+            if (s.contadorFrames % 120 === 0) { // Approx every 2s
+              criarTiroBoss(s.boss.x + s.boss.largura * 0.5, s.boss.y + s.boss.altura * 0.8);
+            }
           }
 
-          // Boss Shooting
-          if (s.contadorFrames % 120 === 0) { // Approx every 2s
-            criarTiroBoss(s.boss.x + s.boss.largura * 0.5, s.boss.y + s.boss.altura * 0.8);
-          }
-
-          // Draw Boss
+          // Draw Boss (All renders)
           ctx.save();
           ctx.shadowBlur = 40;
           ctx.shadowColor = "#ff0000";
+          
+          // Outer glow for the "Galactic Boss" feel
+          const gradient = ctx.createRadialGradient(
+            s.boss.x + s.boss.largura * 0.5, s.boss.y + s.boss.altura * 0.5, 0,
+            s.boss.x + s.boss.largura * 0.5, s.boss.y + s.boss.altura * 0.5, s.boss.largura * 0.6
+          );
+          gradient.addColorStop(0, "#ff0000");
+          gradient.addColorStop(0.5, "#990000");
+          gradient.addColorStop(1, "transparent");
+          ctx.fillStyle = gradient;
           ctx.beginPath();
-          ctx.fillStyle = "#990000";
           ctx.arc(s.boss.x + s.boss.largura * 0.5, s.boss.y + s.boss.altura * 0.5, s.boss.largura * 0.5, 0, Math.PI * 2);
           ctx.fill();
-          // Textures
+
+          // Core details
           ctx.fillStyle = "#330000";
           ctx.beginPath();
-          ctx.arc(s.boss.x + s.boss.largura * 0.4, s.boss.y + s.boss.altura * 0.4, 30, 0, Math.PI * 2);
+          ctx.arc(s.boss.x + s.boss.largura * 0.4, s.boss.y + s.boss.altura * 0.4, s.boss.largura * 0.15, 0, Math.PI * 2);
           ctx.fill();
           ctx.beginPath();
-          ctx.arc(s.boss.x + s.boss.largura * 0.7, s.boss.y + s.boss.altura * 0.6, 20, 0, Math.PI * 2);
+          ctx.arc(s.boss.x + s.boss.largura * 0.7, s.boss.y + s.boss.altura * 0.6, s.boss.largura * 0.1, 0, Math.PI * 2);
+          ctx.fill();
+          
+          // Eyes/Lights
+          ctx.fillStyle = "#ff6666";
+          ctx.shadowBlur = 20;
+          ctx.shadowColor = "#ffcccc";
+          ctx.beginPath();
+          ctx.arc(s.boss.x + s.boss.largura * 0.45, s.boss.y + s.boss.altura * 0.45, 8, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
 
-          // Sync Boss Stats
+          // Sync Boss Stats to UI
           setBossStats(Math.max(0, s.boss.hp), s.boss.maxHp);
-        }
+      }
+
+      // Timers logic (Moved out of Boss Logic)
+      if (s.gameMode === "boss" && !s.bossSpawned) {
+          setGameTimer(Math.max(0, Math.ceil(s.bossTimer)));
+          if (s.bossTimer <= 0) {
+             // Logic handled in Trigger below but we can force it here for mode consistency
+          }
       }
 
       // Gold Rush Timer
@@ -1447,7 +1532,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
         if (t.y > canvas.height) s.bossTiros.splice(i, 1);
       }
 
-      // Collisions Tiros vs Aliens
+      // Aliens Logic (Invasion)
       if (s.gameMode === "invasion") {
          for (let i = s.aliens.length - 1; i >= 0; i--) {
             for (let j = s.tiros.length - 1; j >= 0; j--) {
@@ -1468,16 +1553,135 @@ export default function GameCanvas({ active }: { active: boolean }) {
       // Collisions Tiros vs Boss
       if (s.boss) {
         for (let i = s.tiros.length - 1; i >= 0; i--) {
-           if (detectarColisao(s.boss, s.tiros[i])) {
-              s.boss.hp -= s.tiros[i].dano * 15; // Buffing damage to boss for better rhythm
-              if (!s.tiros[i].isPlasma) s.tiros.splice(i, 1);
-              if (s.boss.hp <= 0 && (!multiplayer.sessionId || isHost)) {
-                 criarExplosao(s.boss.x + s.boss.largura * 0.5, s.boss.y + s.boss.altura * 0.5, "#ff0000", 50);
-                 finalizarPartida(true);
-                 return;
+           if (!s.boss) break;
+           const tiro = s.tiros[i];
+           if (detectarColisao(s.boss, tiro)) {
+              // Damage is scaled: Bullet Damage * 100
+              const damage = tiro.dano * 100;
+              s.boss.hp -= damage;
+              
+              const currentRoomId = multiplayer.sessionId;
+              if (currentRoomId) {
+                 updateDoc(doc(db, "rooms", currentRoomId), {
+                    "boss.hp": increment(-damage)
+                 });
+              }
+
+              if (!tiro.isPlasma) s.tiros.splice(i, 1);
+              
+              if (s.boss.hp <= 0 && !s.boss.isDead) {
+                 // LOCK THE STATE IMMEDIATELY TO PREVENT DOUBLE REWARDS
+                 s.boss.isDead = true; 
+                 s.isBossActiveLocal = false; // Internal lock
+                 const currentBoss = s.boss;
+                 s.boss = null;
+                 s.bossSpawned = false;
+                 setBossActive(false);
+                 setBossStats(0, 0); // Clear UI stats immediately
+
+                 // Boss Defeated Logic
+                 if (gameMode === "boss") {
+                    criarExplosao(currentBoss.x + currentBoss.largura * 0.5, currentBoss.y + currentBoss.altura * 0.5, "#ffD700", 100);
+                    // Victory Reward for Boss Mode
+                    const rewardCoins = 10000;
+                    adicionarMoedas(rewardCoins);
+                    
+                    // Sync permanent reward to Firestore
+                    if (user?.uid) {
+                       const userRef = doc(db, "users", user.uid);
+                       // saveMatchResults will handle the sync
+                    }
+                    
+                    finalizarPartida(true);
+                    return;
+                 }
+                 
+                 const isClassic = gameMode === "classic";
+                 if (isBossActive || isClassic) {
+                    const rewardCoins = isClassic ? 10000 : (100 * bossLevel);
+                    const rewardScore = isClassic ? 0 : (500 * bossLevel);
+                    
+                    // Add coins to current session count
+                    s.moedasColetadas += rewardCoins;
+                    // Also update points if any
+                    if (rewardScore > 0) {
+                       s.pontuacao += rewardScore;
+                       incrementCycleScore(rewardScore);
+                    }
+                    
+                    // Force a store/UI sync
+                    setCurrentStats({ 
+                       coins: s.moedasColetadas, 
+                       score: s.pontuacao 
+                    });
+
+                    // Update Firestore securely if user exists (Permanent Reward)
+                    if (user?.uid) {
+                       const userRef = doc(db, "users", user.uid);
+                       updateDoc(userRef, {
+                          coins: increment(rewardCoins)
+                       }).catch(e => console.error("Error updating boss coins:", e));
+                    }
+
+                    if (isClassic) {
+                       s.floatingTexts.push({
+                          x: currentBoss.x + currentBoss.largura/2,
+                          y: currentBoss.y + currentBoss.altura/2,
+                          texto: "+10.000 MOEDAS!",
+                          cor: "#FFD700",
+                          vida: 3.0
+                       });
+                    }
+
+                    resetCycle(); // bossLevel++, cycleScore = 0, isBossActive = false, increase baseSpeed, nextBossScore = score + 10k
+                 } else {
+                    if (!multiplayer.sessionId || isHost) {
+                       criarExplosao(currentBoss.x + currentBoss.largura * 0.5, currentBoss.y + currentBoss.altura * 0.5, "#ff0000", 80);
+                       finalizarPartida(true);
+                       return;
+                    }
+                 }
+                 break; 
               }
            }
         }
+      }
+
+      const isClassic = gameMode === "classic";
+      const isBossMode = gameMode === "boss";
+      
+      const shouldTriggerBossInClassic = isClassic && s.pontuacao >= nextBossScore && (s.lastBossSpawnScore < nextBossScore);
+      const shouldTriggerBossInBossMode = (gameMode === "boss") && !s.bossSpawned && s.bossTimer <= 0;
+
+      if (!s.boss && !s.isBossActiveLocal && (shouldTriggerBossInClassic || shouldTriggerBossInBossMode)) {
+         setBossActive(true);
+         s.isBossActiveLocal = true;
+         s.bossSpawned = true;
+         if (isClassic) s.lastBossSpawnScore = nextBossScore;
+         if (isBossMode) s.meteoros = []; // Clear arena for the boss
+
+         const bossLife = isClassic ? 5000 : (10000 + (bossLevel - 1) * 5000);
+         s.boss = {
+           x: canvas.width / 2 - 125,
+           y: -250,
+           largura: 250,
+           altura: 250,
+           hp: bossLife,
+           maxHp: bossLife,
+           direcao: 1,
+           velocidade: 3 + (bossLevel - 1) * 1,
+           lastShot: 0,
+           isDead: false // Local flag for single-shot reward
+         };
+         setBossStats(s.boss.hp, s.boss.maxHp);
+         somBeep(300, 0.5, 0.5); // Boss entrance sound
+         s.floatingTexts.push({
+           x: canvas.width / 2,
+           y: canvas.height / 2,
+           texto: isClassic ? "CHEFÃO APARECEU!" : "BOSS LEVEL " + bossLevel,
+           cor: "#ff0000",
+           vida: 2.0
+         });
       }
 
       // Sync stats to store
@@ -1495,7 +1699,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
       if (s.contadorFrames % s.intervaloTiro === 0 && s.canShoot) atirar();
       
       // Stop meteor spawns if boss is active or Gold Rush
-      if (!s.bossSpawned && s.gameMode !== "gold_rush") {
+      if (!s.bossSpawned && !isBossActive && s.gameMode !== "gold_rush") {
           // Authority Spawning
           if (!multiplayer.isCoop || isHost) {
             if (Math.random() < s.chanceSpawnInimigo + s.nivel * 0.003)
@@ -1667,8 +1871,12 @@ export default function GameCanvas({ active }: { active: boolean }) {
               animate={{ scale: 1, y: 0 }}
               className="w-full max-w-xl text-center bg-black/40 p-8 rounded-[3rem] border border-white/10 backdrop-blur-md"
             >
-               <h2 className="text-4xl font-black text-white uppercase tracking-[0.3em] mb-1 drop-shadow-[0_0_20px_rgba(0,210,255,0.6)] font-orbitron">VITÓRIA!</h2>
-               <p className="text-[#00d2ff] tracking-widest text-sm mb-8 font-black uppercase">FASE {phase} CONCLUÍDA</p>
+               <h2 className="text-4xl font-black text-white uppercase tracking-[0.3em] mb-1 drop-shadow-[0_0_20px_rgba(0,210,255,0.6)] font-orbitron">
+                 {gameMode === "boss" ? "MISSÃO CUMPRIDA!" : "VITÓRIA!"}
+               </h2>
+               <p className="text-[#00d2ff] tracking-widest text-sm mb-8 font-black uppercase">
+                 {gameMode === "boss" ? "CHEFE ELIMINADO" : `FASE ${phase} CONCLUÍDA`}
+               </p>
                
                <h3 className="text-white/40 text-[10px] uppercase tracking-[0.4em] font-bold mb-6">ESCOLHA SEU BÔNUS</h3>
                

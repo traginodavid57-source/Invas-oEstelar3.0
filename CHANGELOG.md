@@ -1,3 +1,13 @@
+# 🎖️ INVASÃO ESTELAR - v7.0 (THE BOSS SURVIVAL)
+Data: 30 de Abril de 2026
+
+## 👾 MECÂNICA DE SOBREVIVÊNCIA:
+- **Time-Trial Boss:** Adicionado cronômetro de 30s de sobrevivência antes da chegada do Chefão.
+- **Victory Flow:** Sistema de encerramento de fase e recompensa de 10.000 moedas pós-chefe.
+- **UI Clean-up:** Correção definitiva do bug da barra de vida persistente (barra fantasma).
+
+---
+
 # 🎖️ INVASÃO ESTELAR - v6.0 ALPHA (MEGA EXPANSÃO: ARSENAL & MODOS)
 Data: 25 de Abril de 2026
 

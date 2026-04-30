@@ -6,15 +6,18 @@ import { motion } from "motion/react";
 import { X, Trophy } from "lucide-react";
 import { useEffect, useState } from "react";
 import { collection, query, orderBy, limit, getDocs } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { db, auth } from "@/lib/firebase";
+import { assertAuth } from "@/lib/firestore-debug";
 
 export default function LeaderboardScreen() {
-  const { setScreen } = useGameStore();
+  const { setScreen, user, isAuthReady } = useGameStore();
   const [leaders, setLeaders] = useState<{ name: string; score: number; avatar?: string }[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const fetchLeaders = async () => {
+      if (!user || !isAuthReady) return;
+      if (!assertAuth("LeaderboardScreen fetchLeaders")) return;
       try {
         const q = query(
           collection(db, "placar"),
@@ -35,7 +38,7 @@ export default function LeaderboardScreen() {
       }
     };
     fetchLeaders();
-  }, []);
+  }, [isAuthReady, user]);
 
   const isEmoji = (str?: string) => {
     return !str?.startsWith('data:image') && !str?.startsWith('http');

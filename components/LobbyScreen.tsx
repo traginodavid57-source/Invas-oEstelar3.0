@@ -7,10 +7,11 @@ import { Users, X, Loader2, Play, User as UserIcon, Globe, Lock } from "lucide-r
 import { useState, useEffect } from "react";
 import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { assertAuth } from "@/lib/firestore-debug";
 
 export default function LobbyScreen() {
   const { 
-    roomCode, isHost, roomStatus, leaveRoom, startGameFromLobby, profile 
+    roomCode, isHost, roomStatus, leaveRoom, startGameFromLobby, profile, user, isAuthReady 
   } = useGameStore();
 
   const [guestInfo, setGuestInfo] = useState<{name: string, avatar: string} | null>(null);
@@ -18,9 +19,16 @@ export default function LobbyScreen() {
   const [isPublic, setIsPublic] = useState(false);
 
   useEffect(() => {
-    if (!roomCode) return;
+    if (!roomCode || !user || !isAuthReady) return;
     
+    if (!assertAuth("LobbyScreen Room Listener")) return;
+
     const unsub = onSnapshot(doc(db, "rooms", roomCode), (snap) => {
+      // Re-verify auth from store
+      if (!useGameStore.getState().user) {
+        unsub();
+        return;
+      }
       if (snap.exists()) {
         const data = snap.data();
         if (data.guestId) {
@@ -31,6 +39,9 @@ export default function LobbyScreen() {
         setHostInfo({ name: data.hostName, avatar: data.hostAvatar });
         setIsPublic(!!data.isPublic);
       }
+    }, (err) => {
+      console.error("Lobby snapshot error:", err);
+      leaveRoom();
     });
 
     return () => unsub();

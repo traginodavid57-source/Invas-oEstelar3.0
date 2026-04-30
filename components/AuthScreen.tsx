@@ -1,35 +1,111 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useGameStore } from '@/lib/store';
 import { auth } from '@/lib/firebase';
-import { signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signInAnonymously } from 'firebase/auth';
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signInAnonymously } from 'firebase/auth';
 import Button from './ui/Button';
 import { Rocket, User, Lock, ShieldAlert } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 export default function AuthScreen() {
-  const { loadProfileWithId } = useGameStore();
+  const { isAuthReady } = useGameStore();
   const [isLogin, setIsLogin] = useState(true);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
+  const [resetSentEmail, setResetSentEmail] = useState('');
+  const [showResetForm, setShowResetForm] = useState(false);
+  const [recoveryCode, setRecoveryCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [resetSuccess, setResetSuccess] = useState(false);
+  const [showVerificationPrompt, setShowVerificationPrompt] = useState(false);
+  const [recoveryEmail, setRecoveryEmail] = useState('');
+  const [codeVerified, setCodeVerified] = useState(false);
 
-  // Check if already logged in on mount
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      if (user) {
-        // User is signed in
-        loadProfileWithId(user.uid, user.email || '');
-      } else {
-        // Stop loading spinner
-        setLoading(false);
-      }
-    });
+  const [forgotLoading, setForgotLoading] = useState(false);
 
-    return () => unsubscribe();
-  }, [loadProfileWithId]);
+  const handleForgotPassword = async () => {
+    if (!username.trim()) {
+      setError("Digite seu nome de piloto para recuperar a senha");
+      return;
+    }
+    setForgotLoading(true);
+    setError("");
+    try {
+      const email = await useGameStore.getState().sendPasswordReset(username);
+      
+      // Obfuscate e-mail for UI (pattern t...d@gmail.com)
+      const parts = email.split('@');
+      const name = parts[0];
+      const domain = parts[1];
+      const obfuscated = name.length > 1
+        ? `${name[0]}...${name[name.length - 1]}@${domain}`
+        : `${name[0]}...@${domain}`;
+        
+      setResetSentEmail(obfuscated);
+      setResetSent(true);
+      setShowResetForm(true);
+    } catch (err) {
+      console.error(err);
+      setError("Não foi possível enviar o reset. Verifique o nome do piloto.");
+    } finally {
+      setForgotLoading(false);
+    }
+  };
+
+  const handleVerifyCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!recoveryCode) {
+      setError("Insira o código de 6 dígitos enviado ao seu e-mail.");
+      return;
+    }
+    setLoading(true);
+    setError("");
+    try {
+      await useGameStore.getState().verifyRecoveryCode(username, recoveryCode);
+      setCodeVerified(true);
+    } catch (err: unknown) {
+      const error = err as { message?: string };
+      setError(error.message || "Código inválido ou expirado.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleFinalReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newPassword) {
+      setError("Digite a nova senha.");
+      return;
+    }
+    if (newPassword.length < 6) {
+      setError("A nova senha deve ter pelo menos 6 caracteres.");
+      return;
+    }
+
+    setLoading(true);
+    setError("");
+    try {
+      await useGameStore.getState().resetPassword(newPassword);
+      setResetSuccess(true);
+      setTimeout(() => {
+        setResetSuccess(false);
+        setShowResetForm(false);
+        setResetSent(false);
+        setCodeVerified(false);
+        setRecoveryCode('');
+        setNewPassword('');
+      }, 5000);
+    } catch (err: unknown) {
+      const error = err as { message?: string };
+      setError(error.message || "Erro ao atualizar senha.");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,7 +127,10 @@ export default function AuthScreen() {
     setLoading(true);
     setError('');
 
-    const fakeEmail = `${username.toLowerCase()}@game.com`;
+    const trimmedUsername = username.trim();
+    const fakeEmail = `${trimmedUsername.toLowerCase()}@game.com`;
+
+    console.log("DEBUG AUTH LOGIN:", { username: trimmedUsername, email: fakeEmail });
 
     try {
       if (isLogin) {
@@ -59,17 +138,19 @@ export default function AuthScreen() {
         // onAuthStateChanged will trigger loadProfileWithId
       } else {
         await createUserWithEmailAndPassword(auth, fakeEmail, password);
-        // onAuthStateChanged will trigger loadProfileWithId
+        setShowVerificationPrompt(true);
+        setLoading(false);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       setLoading(false);
       // Simplify error messages
       console.error(err);
-      if (err.code === 'auth/email-already-in-use') {
+      const firebaseError = err as { code?: string };
+      if (firebaseError.code === 'auth/email-already-in-use') {
         setError('Este usuário já está em uso.');
-      } else if (err.code === 'auth/wrong-password' || err.code === 'auth/user-not-found' || err.code === 'auth/invalid-credential') {
+      } else if (firebaseError.code === 'auth/wrong-password' || firebaseError.code === 'auth/user-not-found' || firebaseError.code === 'auth/invalid-credential') {
         setError('Usuário ou senha inválidos.');
-      } else if (err.code === 'auth/weak-password') {
+      } else if (firebaseError.code === 'auth/weak-password') {
         setError('A senha deve ter pelo menos 6 caracteres.');
       } else {
         setError('Ocorreu um erro no servidor.');
@@ -89,7 +170,36 @@ export default function AuthScreen() {
     }
   };
 
-  if (loading) {
+  const handleInitialVerification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!recoveryEmail || !recoveryEmail.includes('@')) {
+      setError("Insira um e-mail de recuperação válido.");
+      return;
+    }
+    
+    setLoading(true);
+    try {
+      // First, ensure profile is loaded or at least we have the ID to update
+      const store = useGameStore.getState();
+      
+      // Update profile with recovery email
+      await store.updateProfile({ recoveryEmail: recoveryEmail.trim() });
+      
+      // Send verification email
+      await store.sendVerificationEmail(recoveryEmail.trim());
+      
+      alert("Enviamos um código de verificação para seu e-mail de recuperação!");
+      setShowVerificationPrompt(false);
+      // Let the natural flow continue to the main menu
+    } catch (err) {
+      console.error(err);
+      setError("Erro ao configurar e-mail de recuperação.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (!isAuthReady || loading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-screen p-6 bg-[#05020a] w-full z-[150]">
          <motion.div
@@ -151,9 +261,10 @@ export default function AuthScreen() {
             />
           </div>
 
-          <AnimatePresence>
+          <AnimatePresence mode="wait">
             {error && (
               <motion.div
+                key="error-message"
                 initial={{ opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: 'auto' }}
                 exit={{ opacity: 0, height: 0 }}
@@ -165,16 +276,135 @@ export default function AuthScreen() {
                 </div>
               </motion.div>
             )}
+            
+            {resetSent && (
+              <motion.div
+                key="reset-sent-notice"
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                className="overflow-hidden"
+              >
+                <div className="bg-[#00ffaa]/20 border border-[#00ffaa]/30 rounded-xl p-3 flex flex-col gap-1 text-[#00ffaa] text-xs mt-2 text-center">
+                  <p className="font-bold underline underline-offset-2 uppercase tracking-tighter">Identity Check Required</p>
+                  <p className="opacity-80">Verifique sua caixa de entrada em:</p>
+                  <p className="font-mono bg-black/20 py-1 rounded select-all mb-1">{resetSentEmail}</p>
+                </div>
+              </motion.div>
+            )}
+
+            {showResetForm && (
+              <motion.div
+                key="reset-password-form"
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+                className="flex flex-col gap-3 mt-4 border-t border-white/10 pt-4"
+              >
+                {!codeVerified ? (
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[10px] text-[#00d2ff] font-bold uppercase tracking-widest ml-1">Código de 6 dígitos</label>
+                    <input
+                      type="text"
+                      placeholder="000000"
+                      value={recoveryCode}
+                      onChange={(e) => setRecoveryCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      className="w-full bg-black/40 border border-[#00ffaa]/30 rounded-xl py-3 text-center text-white placeholder-white/20 focus:outline-none focus:border-[#00ffaa] transition-all font-mono text-lg tracking-[0.5em]"
+                    />
+                    <Button type="button" variant="primary" onClick={handleVerifyCode} className="py-3 mt-2" disabled={loading}>
+                      {loading ? "Verificando..." : "Verificar Código"}
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[10px] text-[#c084fc] font-bold uppercase tracking-widest ml-1">Nova Senha</label>
+                    <input
+                      type="password"
+                      placeholder="••••••••"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="w-full bg-black/40 border border-[#c084fc]/30 rounded-xl py-3 px-4 text-white placeholder-white/20 focus:outline-none focus:border-[#c084fc] transition-all font-mono text-sm"
+                    />
+                    {resetSuccess ? (
+                      <div className="bg-[#00ffaa]/20 border border-[#00ffaa]/30 rounded-xl p-3 mt-2 text-center text-[#00ffaa] text-[10px] font-bold uppercase tracking-widest">
+                        ✅ Senha alterada! Faça login agora.
+                      </div>
+                    ) : (
+                      <Button type="button" variant="primary" onClick={handleFinalReset} className="py-3 mt-2" disabled={loading}>
+                        {loading ? "Salvando..." : "Confirmar Nova Senha"}
+                      </Button>
+                    )}
+                  </div>
+                )}
+                
+                <button 
+                  onClick={() => { setShowResetForm(false); setResetSent(false); setCodeVerified(false); }}
+                  className="text-[9px] text-white/30 uppercase font-bold tracking-widest hover:text-white transition-colors"
+                >
+                   Cancelar
+                </button>
+              </motion.div>
+            )}
           </AnimatePresence>
 
-          <Button type="submit" variant="primary" className="mt-4">
-            {isLogin ? 'Conectar' : 'Alistar-se'}
-          </Button>
-          
-          {isLogin && (
-            <Button type="button" variant="secondary" onClick={handleGuestLogin} className="mt-2 text-xs opacity-80">
-              Entrar como Convidado
-            </Button>
+          {!showResetForm && !showVerificationPrompt && (
+            <>
+              <Button type="submit" variant="primary" className="mt-4">
+                {isLogin ? 'Conectar' : 'Alistar-se'}
+              </Button>
+              
+              {isLogin && (
+                <div className="flex flex-col gap-2 mt-2 w-full">
+                  <Button type="button" variant="secondary" onClick={handleGuestLogin} className="text-xs opacity-80">
+                    Entrar como Convidado
+                  </Button>
+                  <button
+                    type="button"
+                    onClick={handleForgotPassword}
+                    disabled={forgotLoading}
+                    className="text-[10px] text-white/40 uppercase tracking-widest font-bold hover:text-white transition-colors disabled:opacity-50"
+                  >
+                    {forgotLoading ? "Enviando..." : "Esqueceu a senha?"}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+
+          {showVerificationPrompt && (
+             <motion.div 
+               initial={{ opacity: 0, scale: 0.9 }}
+               animate={{ opacity: 1, scale: 1 }}
+               className="flex flex-col gap-4 mt-4 border-t border-white/10 pt-6 w-full"
+             >
+                <div className="flex flex-col items-center text-center gap-2 mb-2">
+                   <ShieldAlert className="w-8 h-8 text-[#00ffaa]" />
+                   <h3 className="text-sm font-bold text-white uppercase tracking-widest">Verificação de Segurança</h3>
+                   <p className="text-[10px] text-white/50 leading-relaxed">
+                     Para proteger sua patente, vincule um e-mail de recuperação real.
+                   </p>
+                </div>
+                <div className="flex flex-col gap-1">
+                   <label className="text-[10px] text-[#00d2ff] font-bold uppercase tracking-widest ml-1">E-mail Real</label>
+                   <input
+                     type="email"
+                     placeholder="seu@email.com"
+                     value={recoveryEmail}
+                     onChange={(e) => setRecoveryEmail(e.target.value)}
+                     className="w-full bg-black/40 border border-white/10 rounded-xl py-3 px-4 text-white placeholder-white/20 focus:outline-none focus:border-[#00ffaa] transition-all font-mono text-xs"
+                     required
+                   />
+                </div>
+                <Button type="button" onClick={handleInitialVerification} variant="primary" className="py-3">
+                   VINCULAR E VERIFICAR
+                </Button>
+                <button 
+                  onClick={() => setShowVerificationPrompt(false)}
+                  className="text-[9px] text-white/30 uppercase font-bold tracking-widest text-center mt-2 hover:text-white"
+                >
+                  Pular por enquanto (Acesso Limitado)
+                </button>
+             </motion.div>
           )}
         </form>
 

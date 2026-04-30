@@ -13,49 +13,53 @@ import {
   getDocs,
   updateDoc,
   doc,
+  getDoc,
+  setDoc,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { assertAuth } from "@/lib/firestore-debug";
 import { SKINS_CONFIG } from "@/lib/skins";
 
 export default function GameOverScreen() {
-  const { setScreen, currentScore, profile, updateProfile, sessionUnlocks } = useGameStore();
+  const { setScreen, currentScore, profile, updateProfile, sessionUnlocks, user, isAuthReady } = useGameStore();
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const isNewRecord = currentScore > profile.highScore;
 
   const saveToLeaderboard = async () => {
-    if (currentScore === 0) return;
+    if (currentScore === 0 || !user || !user.uid || !isAuthReady) return;
+    if (!assertAuth("GameOverScreen saveToLeaderboard")) return;
     setSaving(true);
     try {
-      const q = query(
-        collection(db, "placar"),
-        where("nome", "==", profile.name),
-      );
-      const snap = await getDocs(q);
+      const placarRef = doc(db, "placar", user.uid);
+      const snap = await getDoc(placarRef);
 
-      if (!snap.empty) {
-        const d = snap.docs[0];
-        if (currentScore > d.data().pontos) {
-           await updateDoc(doc(db, "placar", d.id), { 
+      if (snap.exists()) {
+        const data = snap.data();
+        if (currentScore > (data.pontos || 0)) {
+           await updateDoc(placarRef, { 
              pontos: currentScore,
+             nome: profile.name, // Ensure name is sync'd
              avatar: profile.avatar // Update avatar with new record
            });
         } else {
-           // Even if score is lower, keep avatar updated?
-           await updateDoc(doc(db, "placar", d.id), { 
-             avatar: profile.avatar 
+           // Even if score is lower, keep avatar and name updated
+           await updateDoc(placarRef, { 
+             avatar: profile.avatar,
+             nome: profile.name
            });
         }
       } else {
-        await addDoc(collection(db, "placar"), {
+        await setDoc(placarRef, {
           nome: profile.name,
           pontos: currentScore,
-          avatar: profile.avatar
+          avatar: profile.avatar,
+          uid: user.uid // Redundant but good for indexing if needed
         });
       }
       setSaved(true);
     } catch (e) {
-      console.error(e);
+      console.error("Leaderboard Save Error:", e);
     } finally {
       setSaving(false);
     }
@@ -64,10 +68,12 @@ export default function GameOverScreen() {
   const unlockedNames = SKINS_CONFIG.filter(s => sessionUnlocks.includes(s.id)).map(s => s.name);
 
   useEffect(() => {
-    // Save to global leaderboard automatically via profile name
-    saveToLeaderboard();
+    // Save to global leaderboard automatically via user uid
+    if (isAuthReady && user?.uid) {
+      saveToLeaderboard();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [user?.uid, isAuthReady]);
 
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center p-6 z-40 bg-black/60 backdrop-blur-sm">

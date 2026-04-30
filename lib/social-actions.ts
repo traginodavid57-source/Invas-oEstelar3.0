@@ -1,8 +1,36 @@
-import { addDoc, collection, getDocs, query, where, deleteDoc, doc } from "firebase/firestore";
+import { addDoc, collection, getDocs, query, where, deleteDoc, doc, setDoc } from "firebase/firestore";
 import { db, auth } from "./firebase";
+import { assertAuth } from "./firestore-debug";
+
+export async function saveRecoveryEmail(username: string, email: string, uid: string) {
+  const cleanUsername = username?.toLowerCase().trim();
+
+  if (!cleanUsername || !email || !uid) {
+    console.error("Dados inválidos para recoveryEmails");
+    return;
+  }
+
+  try {
+    console.log("Salvando recovery email:", cleanUsername, email);
+    await setDoc(
+      doc(db, "recoveryEmails", cleanUsername),
+      {
+        email: email,
+        uid: uid,
+        updatedAt: Date.now()
+      },
+      { merge: true }
+    );
+
+    console.log("Recovery email salvo com sucesso");
+  } catch (error) {
+    console.error("Erro ao salvar recoveryEmail:", error);
+  }
+}
 
 export async function sendFriendRequest(targetUid: string, targetName: string) {
   const user = auth.currentUser;
+  if (!assertAuth("sendFriendRequest")) return;
   if (!user) { console.warn("Usuário não logado"); return; }
   if (user.uid === targetUid) { console.warn("Não pode adicionar a si mesmo"); return; }
   await addDoc(collection(db, "friend_requests"), {
@@ -17,6 +45,7 @@ export async function sendFriendRequest(targetUid: string, targetName: string) {
 
 export async function sendGameInvite(targetUid: string, targetName: string, sessionId?: string, mode?: string) {
   const user = auth.currentUser;
+  if (!assertAuth("sendGameInvite")) return;
   if (!user) { console.warn("Usuário não logado"); return; }
   if (user.uid === targetUid) { console.warn("Não pode desafiar a si mesmo"); return; }
   
@@ -34,6 +63,7 @@ export async function sendGameInvite(targetUid: string, targetName: string, sess
 }
 
 export async function removeFriend(uid1: string, uid2: string) {
+  if (!assertAuth("removeFriend")) return;
   try {
     console.log(`Buscando amizade entre ${uid1} e ${uid2}...`);
     const q = query(collection(db, "friends"), where("users", "array-contains", uid1));

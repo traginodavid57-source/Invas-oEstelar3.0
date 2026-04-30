@@ -7,13 +7,14 @@ import { Play, Trophy, ShoppingCart, User, Shield, Zap, X, Users, Coins, Skull, 
 import { AnimatePresence } from "motion/react";
 import { useEffect, useState } from "react";
 import { collection, query, orderBy, limit, getDocs, onSnapshot, doc, getDoc, setDoc, addDoc, where } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { db, auth } from "@/lib/firebase";
 import { sendFriendRequest, sendGameInvite, removeFriend } from "@/lib/social-actions";
+import { assertAuth } from "@/lib/firestore-debug";
 
 export default function MenuScreen() {
   const { 
     setScreen, profile, setGameMode, setPhase, setGameStatus, setMultiplayer, 
-    setIsRewardsModalOpen, setRewardsTab
+    setIsRewardsModalOpen, setRewardsTab, transferCoins, user, isAuthReady
   } = useGameStore();
   const [isModuleModalOpen, setIsModuleModalOpen] = useState(false);
   const [isSocialModalOpen, setIsSocialModalOpen] = useState(false);
@@ -33,7 +34,7 @@ export default function MenuScreen() {
   const [giftMessage, setGiftMessage] = useState("");
 
   const handleAddFriend = async () => {
-    if (!friendUid.trim() || friendUid === profile.id) return;
+    if (!friendUid.trim() || !user || friendUid === user.uid) return;
     setIsAddingFriend(true);
     try {
       const targetRef = doc(db, "users", friendUid.trim());
@@ -67,21 +68,27 @@ export default function MenuScreen() {
   };
 
   const copyToClipboard = () => {
-    navigator.clipboard.writeText(profile.id);
+    if (!user) return;
+    navigator.clipboard.writeText(user.uid);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
   useEffect(() => {
-    if (!profile.id) return;
+    if (!user || !user.uid || !isAuthReady) return;
     
+    if (!assertAuth("MenuScreen Friend Listener")) return;
+
     // Updated friend listener to use the global 'friends' collection
-    const q = query(collection(db, "friends"), where("users", "array-contains", profile.id));
+    const q = query(collection(db, "friends"), where("users", "array-contains", user.uid));
     
     const unsub = onSnapshot(q, async (snapshot) => {
+       const currentUser = useGameStore.getState().user;
+       if (!currentUser || currentUser.uid !== user.uid) return;
+       
        const friendsData = await Promise.all(snapshot.docs.map(async (fDoc) => {
          const data = fDoc.data();
-         const friendId = data.users.find((id: string) => id !== profile.id);
+         const friendId = data.users.find((id: string) => id !== user.uid);
          if (!friendId) return null;
          
          const friendSnap = await getDoc(doc(db, "users", friendId));
@@ -96,12 +103,16 @@ export default function MenuScreen() {
        const unique = Array.from(new Map(filtered.map(f => [f.id, f])).values());
        
        setOnlineFriends(unique);
+    }, (err) => {
+      console.error("Friends listener error (MenuScreen):", err);
     });
     return () => unsub();
-  }, [profile.id]);
+  }, [user?.uid, isAuthReady]);
 
   useEffect(() => {
     const fetchTop = async () => {
+      if (!user || !isAuthReady) return;
+      if (!assertAuth("MenuScreen fetchTop")) return;
       try {
         const q = query(
           collection(db, "placar"),
@@ -120,7 +131,7 @@ export default function MenuScreen() {
       }
     };
     fetchTop();
-  }, []);
+  }, [isAuthReady, user]);
 
   const isEmoji = (str?: string) => {
     return !str?.startsWith('data:image') && !str?.startsWith('http');
@@ -458,11 +469,11 @@ export default function MenuScreen() {
                           <button 
                              onClick={async () => {
                                 // Logic: create session, save in DB as pending invite, or just start co-op
-                                const sessionId = `coop_${profile.id}_${Date.now()}`;
+                                const sessionId = `coop_${user.uid}_${Date.now()}`;
                                 const sessionRef = doc(db, "sessions", sessionId);
                                 await setDoc(sessionRef, {
                                    id: sessionId,
-                                   p1: { id: profile.id, name: profile.name, avatar: profile.avatar, x: 0, y: 0, lives: 3, isDead: false },
+                                   p1: { id: user.uid, name: profile.name, avatar: profile.avatar, x: 0, y: 0, lives: 3, isDead: false },
                                    p2: { id: friend.id, name: friend.name, avatar: friend.avatar, x: 0, y: 0, lives: 3, isDead: false },
                                    mode: isModeChoiceOpen,
                                    status: 'waiting',
@@ -531,7 +542,7 @@ export default function MenuScreen() {
                     <div className="mb-6 p-4 glass rounded-2xl border border-white/5 bg-white/5">
                         <span className="text-[10px] text-white/40 font-bold uppercase block mb-3">Seu Código de Aliança</span>
                         <div className="flex items-center justify-between">
-                            <code className="text-[#00d2ff] font-mono text-xs truncate max-w-[150px]">{profile.id}</code>
+                            <code className="text-[#00d2ff] font-mono text-xs truncate max-w-[150px]">{user?.uid}</code>
                             <button 
                                 onClick={copyToClipboard} 
                                 className="flex items-center gap-1 text-[10px] font-bold text-white/40 hover:text-[#00ffaa] transition-all uppercase"
@@ -600,9 +611,9 @@ export default function MenuScreen() {
                                 <button 
                                     onClick={async (e) => {
                                         e.stopPropagation();
-                                        console.log("🗑️ Tentando remover amigo. Meu ID:", profile.id, "| ID do Amigo:", friend.id);
+                                        console.log("🗑️ Tentando remover amigo. Meu ID:", user.uid, "| ID do Amigo:", friend.id);
                                         try {
-                                            await removeFriend(profile.id, friend.id);
+                                            await removeFriend(user.uid, friend.id);
                                             console.log("✅ Remoção concluída no banco de dados.");
                                         } catch (error) {
                                             console.error("❌ Erro ao clicar na lixeira:", error);
@@ -699,7 +710,16 @@ export default function MenuScreen() {
         </div>
 
         <div className="grid grid-cols-2 gap-4">
-          <Button variant="secondary" onClick={() => setScreen("leaderboard")}>
+          <Button 
+            variant="secondary" 
+            onClick={() => {
+              if (!profile.isVerified) {
+                alert("⚠️ ACESSO RESTRITO\n\nSeu e-mail ainda não foi verificado. Por favor, verifique seu e-mail para acessar o Ranking Global.");
+                return;
+              }
+              setScreen("leaderboard");
+            }}
+          >
             <Trophy className="w-5 h-5 text-[#ffd966]" />
             Ranking
           </Button>
