@@ -1,3 +1,25 @@
+# 🎖️ INVASÃO ESTELAR - v7.1 (FINAL DATA SYNC)
+- Perfil user.n14p5g sincronizado com saldo de 4.1M e recorde de 19.099 pontos.
+- Inventário 100% restaurado e GOD MODE ativado para o ID user.n14p5g.
+- Correção de loop de carregamento infinito após o login.
+- Varredura de códigos promocionais realizada para listagem oficial de divulgação.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v7.1 (ULTIMATE DATA RECOVERY & REBRAND)
+- Perfil User.N14P5G restaurado com 4.1M de moedas e recorde de 19.099 pontos.
+- Código de desenvolvedor atualizado para: User.N14P5G_DEV.
+- Inventário 100% desbloqueado e lista de códigos promocionais gerada para divulgação.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v7.0 (LOGIC & SURVIVAL)
+- Adicionado sistema de sobrevivência de 30s no Modo Boss.
+- Estabilização do sistema de recuperação de conta.
+- Correção de bugs na interface de combate (UI Clean-up).
+
+---
+
 # 🎖️ INVASÃO ESTELAR - v7.0 (SECURITY & BOSS SURVIVAL)
 Data: 30 de Abril de 2026
 

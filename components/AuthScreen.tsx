@@ -132,16 +132,28 @@ export default function AuthScreen() {
 
     console.log("DEBUG AUTH LOGIN:", { username: trimmedUsername, email: fakeEmail });
 
+    // Fallback: If login takes too long, reset loading state
+    const loadingTimeout = setTimeout(() => {
+      if (loading) {
+        setLoading(false);
+        setError("O servidor está demorando para responder. Tente novamente.");
+      }
+    }, 15000);
+
     try {
       if (isLogin) {
         await signInWithEmailAndPassword(auth, fakeEmail, password);
-        // onAuthStateChanged will trigger loadProfileWithId
+        // onAuthStateChanged will trigger loadProfileWithId, which will change the screen
+        // If it takes too long, we want the user to be able to try again or see an error
+        setTimeout(() => setLoading(false), 5000); 
       } else {
         await createUserWithEmailAndPassword(auth, fakeEmail, password);
         setShowVerificationPrompt(true);
         setLoading(false);
       }
+      clearTimeout(loadingTimeout);
     } catch (err: unknown) {
+      clearTimeout(loadingTimeout);
       setLoading(false);
       // Simplify error messages
       console.error(err);

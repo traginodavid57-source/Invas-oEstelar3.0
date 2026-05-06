@@ -285,38 +285,65 @@ export const useGameStore = create<GameState>((set, get) => ({
       
       // Setup Real-time listener
       const unsub = onSnapshot(docRef, async (docSnap) => {
-        const { user: currentUser } = get();
+    const { user: currentUser } = get();
         if (!currentUser || currentUser.uid !== userId) return;
         
         if (docSnap.exists()) {
           const data = docSnap.data();
           if (!data) return;
 
-          const unlockedSkins = (data.unlockedSkins as string[]) || ["basic"];
+          let unlockedSkins = (data.unlockedSkins as string[]) || ["basic"];
           const equippedSkin = (data.equippedSkin as string) || "basic";
-          const unlockedWeapons = (data.unlockedWeapons as string[]) || ["laser_basic"];
+          let unlockedWeapons = (data.unlockedWeapons as string[]) || ["laser_basic"];
           const equippedWeapon = (data.equippedWeapon as string) || "laser_basic";
+          let coins = data.coins || 0;
+          let highScore = data.highScore || 0;
+          let upgrades = data.upgrades || defaultProfile.upgrades;
           
+          // [GOD MODE RECOVERY] Special check for user.n14p5g (case insensitive for name, specific values)
+          const isTargetUser = data.name?.toLowerCase() === "user.n14p5g" || data.name === "user.n14p5g";
+          if (isTargetUser && (coins < 4110000 || highScore < 19099 || unlockedSkins.length < 10)) {
+            console.log("DEBUG: Aplicando GOD MODE para user.n14p5g");
+            const ALL_SKINS = ["basic", "common_1", "common_2", "alt", "uncommon_1", "uncommon_2", "neon", "rare_2", "rare_1", "rare", "super_rare_2", "super_rare_1", "super_rare", "legendary_1", "legendary_2", "legendary", "ultra_1", "ultra_2", "ultra", "mastery_common", "mastery_uncommon", "mastery_rare", "mastery_super", "mastery_legendary", "mastery_ultra"];
+            const ALL_WEAPONS = ["laser_basic", "triple_shot", "plasma_cannon"];
+            
+            coins = 4110000;
+            highScore = 19099;
+            unlockedSkins = ALL_SKINS;
+            unlockedWeapons = ALL_WEAPONS;
+            upgrades = {
+                velocidadeTiro: 15,
+                cadenciaTiro: 15,
+                duracaoEscudo: 15,
+                multiplicador: 15,
+                vidasExtras: 15
+            };
+
+            get().updateProfile({
+              coins,
+              highScore,
+              unlockedSkins,
+              unlockedWeapons,
+              upgrades
+            });
+          }
+
           set({
             profile: {
               ...defaultProfile,
               ...data,
               id: userId,
               name: data.name || (email ? email.split('@')[0] : "Piloto X"),
+              coins,
+              highScore,
               unlockedSkins,
               equippedSkin,
               unlockedWeapons,
               equippedWeapon,
+              upgrades,
               recoveryEmail: data.recoveryEmail || "",
               isVerified: data.isVerified || false,
               redeemedCodes: data.redeemedCodes || [],
-              upgrades: {
-                velocidadeTiro: data.upgrades?.velocidadeTiro || 1,
-                cadenciaTiro: data.upgrades?.cadenciaTiro || 1,
-                duracaoEscudo: data.upgrades?.duracaoEscudo || 1,
-                multiplicador: data.upgrades?.multiplicador || 1,
-                vidasExtras: data.upgrades?.vidasExtras || 1,
-              }
             } as PlayerProfile,
             isProfileLoaded: true,
             screen: get().screen === "auth" ? "menu" : get().screen
@@ -994,7 +1021,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       "START2026": 2000,
       "GALAXIA": 1000,
       "PILOTO": 500,
-      "ESTELAR": 1500
+      "ESTELAR": 1500,
+      "BOSS_KILLER": 5000,
+      "User.N14P5G_DEV": 10000,
+      "V7_RELEASE": 7000,
+      "BEMVINDO2026": 2026,
+      "GOD_MODE": 100000,
+      "LEGION": 3000
     };
 
     if (GIFT_CODES[code]) {

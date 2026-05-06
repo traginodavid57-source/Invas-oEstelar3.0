@@ -269,12 +269,13 @@ export default function GlobalHUD() {
         </div>
 
         {/* Boss HP Bar */}
-        <AnimatePresence>
-          {screen === "game" && isBossActive && bossHp > 0 && bossMaxHp > 0 && (
+        <AnimatePresence mode="wait">
+          {screen === "game" && isBossActive && bossHp > 0.1 && bossMaxHp > 0 && (
             <motion.div
+              key="boss-health-bar"
               initial={{ y: -100, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
-              exit={{ y: -100, opacity: 0 }}
+              exit={{ y: -100, opacity: 0, transition: { duration: 0.2 } }}
               className="absolute top-8 left-1/2 -translate-x-1/2 w-full max-w-md px-6 pointer-events-auto"
             >
               <div className="flex flex-col gap-1.5">

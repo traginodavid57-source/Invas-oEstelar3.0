@@ -918,6 +918,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
       });
 
       setBossStats(0, 0); // Clear boss stats on end
+      setBossActive(false); 
       if (!vitoria) setScreen("gameover");
     };
 
@@ -959,6 +960,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
       s.bossSpawned = false;
       s.bossTiros = [];
       setBossStats(0, 0);
+      setBossActive(false);
 
       s.estrelasFundo = [];
       for (let i = 0; i < 100; i++)
