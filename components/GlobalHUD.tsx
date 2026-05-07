@@ -11,11 +11,13 @@ import {
   Volume2,
   Target,
   Globe,
+  Briefcase,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { useState, useEffect } from "react";
 import Button from "./ui/Button";
 import RewardsModal from "./RewardsModal";
+import AdminPanel from "./AdminPanel";
 import { 
   doc, 
   updateDoc, 
@@ -49,18 +51,98 @@ export default function GlobalHUD() {
     setIsSettingsOpen,
     isAdminOpen,
     setIsAdminOpen,
+    activeEvent,
     updateProfile,
     gainCoins,
     gameMode,
+    currentSector,
     isBossActive,
     bossHp,
     bossMaxHp,
+    isInventoryOpen,
+    setIsInventoryOpen,
+    requestItemUse,
     multiplayer,
     gameTimer,
     showMissionAlert,
+    showAchievementAlert,
+    setShowAchievementAlert,
     setIsRewardsModalOpen,
-    setRewardsTab
+    setRewardsTab,
+    globalChat,
+    sendChatMessage,
+    sendEmote
   } = useGameStore();
+
+  const [isChatOpen, setIsChatOpen] = useState(false);
+  const [isEmoteMenuOpen, setIsEmoteMenuOpen] = useState(false);
+  const [chatMessage, setChatMessage] = useState("");
+  const [lastMessageTime, setLastMessageTime] = useState(0);
+
+  // v8.0 Promo Code States
+  const [promoCodeInput, setPromoCodeInput] = useState("");
+  const [isRedeeming, setIsRedeeming] = useState(false);
+  const [promoStatus, setPromoStatus] = useState<{ message: string, type: 'success' | 'warn' | 'error' } | null>(null);
+
+  const emotes = ["🔥", "🚀", "🛡️", "👾", "💎", "💯", "😎", "👾"];
+
+  const handleSendMessage = () => {
+    if (!chatMessage.trim()) return;
+    const now = Date.now();
+    if (now - lastMessageTime < 2000) {
+      alert("Aguarde um pouco antes de enviar outra mensagem.");
+      return;
+    }
+    sendChatMessage(chatMessage);
+    setChatMessage("");
+    setLastMessageTime(now);
+  };
+
+  // v8.0 Session tracking for achievements hotfix
+  const [celebratedIds, setCelebratedIds] = useState<Set<string>>(new Set());
+  const [alertQueue, setAlertQueue] = useState<Achievement[]>([]);
+  const [isProcessingQueue, setIsProcessingQueue] = useState(false);
+
+  // Monitor profile achievements to populate the queue once per session
+  useEffect(() => {
+    if (profile && profile.achievements && profile.achievements.length > 0) {
+      const newToCelebrate = profile.achievements.filter(ach => !celebratedIds.has(ach.id));
+      if (newToCelebrate.length > 0) {
+        setAlertQueue(prev => [...prev, ...newToCelebrate]);
+        setCelebratedIds(prev => {
+          const next = new Set(prev);
+          newToCelebrate.forEach(ach => next.add(ach.id));
+          return next;
+        });
+      }
+    }
+  }, [profile?.achievements, celebratedIds]);
+
+  // Process the alert queue sequentially
+  useEffect(() => {
+    if (alertQueue.length > 0 && !showAchievementAlert && !isProcessingQueue) {
+      setIsProcessingQueue(true);
+      const nextAchievement = alertQueue[0];
+      
+      const timer = setTimeout(() => {
+        setAlertQueue(prev => prev.slice(1));
+        setShowAchievementAlert(nextAchievement);
+        setIsProcessingQueue(false);
+      }, 500); 
+
+      return () => clearTimeout(timer);
+    }
+  }, [alertQueue, showAchievementAlert, isProcessingQueue, setShowAchievementAlert]);
+
+  // Handle auto-close of achievement alert
+  useEffect(() => {
+    if (showAchievementAlert) {
+      const timer = setTimeout(() => {
+        setShowAchievementAlert(null);
+      }, 4000);
+      return () => clearTimeout(timer);
+    }
+  }, [showAchievementAlert, setShowAchievementAlert]);
 
   const gift = useGameStore(s => s.lastGift);
   const setLastGift = useGameStore(s => s.setLastGift);
@@ -69,11 +151,22 @@ export default function GlobalHUD() {
   const [adminPassword, setAdminPassword] = useState("");
   const [authError, setAuthError] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [showClimateAlert, setShowClimateAlert] = useState(false);
   
   useEffect(() => {
-    // sync balance locally
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    // Climate event alert timer
+    if (activeEvent) {
+      setShowClimateAlert(true);
+      const timer = setTimeout(() => setShowClimateAlert(false), 5000);
+      return () => clearTimeout(timer);
+    } else {
+      setShowClimateAlert(false);
+    }
+  }, [activeEvent]);
 
   useEffect(() => {
     if (gift && gift.timestamp) {
@@ -107,6 +200,25 @@ export default function GlobalHUD() {
     });
   };
 
+  const handleSendEmote = (emote: string) => {
+    sendEmote(emote);
+    setIsEmoteMenuOpen(false);
+  };
+
+  // v8.0 Diagnostic local message
+  const [hasShownWelcome, setHasShownWelcome] = useState(false);
+  const displayChat = [...globalChat];
+  if (!hasShownWelcome && mounted) {
+    displayChat.unshift({
+      id: 'system-wel',
+      userId: 'SYSTEM',
+      userName: 'SISTEMA',
+      text: '📡 Conexão restabelecida! Chat Global pronto para v8.0.',
+      type: 'text',
+      timestamp: Date.now()
+    });
+  }
+
   const setSensitivity = (val: number) => {
     updateProfile({
       settings: { ...profile.settings, mobileControlSensitivity: val }
@@ -129,6 +241,49 @@ export default function GlobalHUD() {
             <div className="bg-gradient-to-r from-yellow-500/20 to-[#00ffaa]/20 backdrop-blur-xl border-2 border-yellow-500/50 rounded-2xl px-8 py-3 flex flex-col items-center gap-1 shadow-[0_0_30px_rgba(255,215,0,0.3)]">
               <span className="text-[10px] font-black text-white uppercase tracking-[0.3em]">✅ MISSÃO CUMPRIDA!</span>
               <span className="text-white font-bold text-sm">{showMissionAlert}</span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Achievement Unlocked Alert - v8.0 Gold Edition */}
+      <AnimatePresence>
+        {showAchievementAlert && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.5, y: 20 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 1.1, y: -20 }}
+            className={`fixed inset-0 flex items-center justify-center z-[300] pointer-events-none p-6 ${activeEvent ? 'pt-32' : ''}`}
+          >
+            <div className="bg-[#1a1a2e]/95 border-2 border-yellow-400 rounded-3xl p-6 flex flex-col items-center gap-4 shadow-[0_0_80px_rgba(255,215,0,0.4)] backdrop-blur-3xl relative overflow-hidden max-w-sm w-full border-yellow-500/60">
+              {/* Animated Rays Background */}
+              <div className="absolute inset-x-0 top-0 h-full bg-[radial-gradient(circle_at_center,rgba(255,215,0,0.15),transparent_70%)] animate-pulse" />
+              
+              <div className="w-24 h-24 bg-gradient-to-br from-yellow-400 via-orange-500 to-yellow-600 rounded-2xl flex items-center justify-center text-5xl shadow-[0_0_40px_rgba(255,215,0,0.7)] border-2 border-white/30 relative z-10 rotate-3 group-hover:rotate-0 transition-transform">
+                 🎖️
+                 <div className="absolute inset-0 bg-white/20 animate-pulse rounded-2xl" />
+              </div>
+              
+              <div className="flex flex-col items-center text-center relative z-10">
+                <div className="flex items-center gap-3 mb-2">
+                   <div className="h-[2px] w-8 bg-gradient-to-r from-transparent to-yellow-500" />
+                   <span className="text-xs font-black text-yellow-400 uppercase tracking-[0.4em] drop-shadow-[0_0_8px_rgba(255,215,0,0.5)]">
+                      CONQUISTA ALCANÇADA
+                   </span>
+                   <div className="h-[2px] w-8 bg-gradient-to-l from-transparent to-yellow-500" />
+                </div>
+                
+                <h2 className="text-white font-black text-2xl font-orbitron uppercase tracking-widest drop-shadow-[0_0_15px_rgba(255,255,255,0.4)] mb-1">
+                   {showAchievementAlert.name}
+                </h2>
+                
+                <p className="text-white/70 text-xs font-medium leading-relaxed max-w-[280px]">
+                   {showAchievementAlert.description}
+                </p>
+              </div>
+
+              {/* Magical Particles effect handled via CSS classes if needed, or just light flares */}
+              <div className="absolute top-[-50%] left-[-50%] w-[200%] h-[200%] bg-[conic-gradient(from_0deg,transparent,rgba(255,215,0,0.05),transparent)] animate-[spin_10s_linear_infinite]" />
             </div>
           </motion.div>
         )}
@@ -170,6 +325,29 @@ export default function GlobalHUD() {
       </AnimatePresence>
 
       <div className="absolute top-0 left-0 w-full p-6 z-50 flex justify-between items-start pointer-events-none">
+        {/* Weather Alert - v8.1 FIXED */}
+        <AnimatePresence>
+          {screen === "game" && showClimateAlert && activeEvent && (
+            <motion.div
+              initial={{ opacity: 0, y: -50, scale: 0.8 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, scale: 1.2, transition: { duration: 0.3 } }}
+              className="fixed top-24 left-1/2 -translate-x-1/2 z-[9999] bg-gradient-to-b from-red-600/30 to-red-900/60 backdrop-blur-2xl border-2 border-red-500/80 px-8 py-5 rounded-3xl flex flex-col items-center gap-2 shadow-[0_0_50px_rgba(239,68,68,0.6)] min-w-[300px]"
+            >
+              <div className="flex items-center gap-3">
+                 <div className="w-4 h-4 rounded-full bg-red-500 animate-ping" />
+                 <span className="text-white font-black text-lg uppercase tracking-[0.2em] font-orbitron drop-shadow-[0_0_8px_rgba(255,255,255,0.5)]">
+                   ALERTA CRÍTICO
+                 </span>
+              </div>
+              <span className="text-red-100 text-xs font-bold uppercase tracking-widest bg-red-500/50 px-3 py-1 rounded-full">
+                {activeEvent === "solar_storm" ? "TEMPESTADE SOLAR" : "ANOMALIA GRAVITACIONAL"}
+              </span>
+              <p className="text-white/60 text-[9px] uppercase tracking-tighter mt-1">Sistemas de navegação instáveis</p>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* Left Side: HUD / Partner */}
         <div className="flex flex-col gap-4">
           {screen === "game" && (
@@ -184,7 +362,17 @@ export default function GlobalHUD() {
                   Piloto
                 </span>
                 <span className="text-white text-sm font-bold uppercase tracking-wider font-orbitron">
-                  {profile.name}
+                  {String(profile.name || "Piloto X")}
+                </span>
+              </div>
+
+              {/* Sector Indicator */}
+              <div className="flex flex-col border-y border-white/5 py-2">
+                <span className="text-[9px] text-[#c084fc] uppercase tracking-[0.2em] font-orbitron font-bold opacity-80">
+                  Setor {currentSector}
+                </span>
+                <span className="text-white text-[10px] font-bold uppercase tracking-widest font-orbitron truncate">
+                  {currentSector === 1 ? 'Cinturão de Asteroides' : 'Nebulosa de Plasma'}
                 </span>
               </div>
 
@@ -192,28 +380,28 @@ export default function GlobalHUD() {
                 <div className="flex flex-col">
                    <div className="flex items-center gap-1.5">
                      <Trophy className="w-3.5 h-3.5 text-[#00ffaa]" />
-                     <span className="text-white text-sm font-bold font-mono">{currentScore}</span>
+                     <span className="text-white text-sm font-bold font-mono">{Number(currentScore || 0)}</span>
                    </div>
                    <span className="text-[8px] text-white/40 uppercase tracking-widest font-bold">Pontos</span>
                 </div>
                 <div className="flex flex-col">
                    <div className="flex items-center gap-1.5">
                      <span className="text-lg leading-none">🪐</span>
-                     <span className="text-white text-sm font-bold font-mono">{currentLives}</span>
+                     <span className="text-white text-sm font-bold font-mono">{Number(currentLives || 0)}</span>
                    </div>
                    <span className="text-[8px] text-white/40 uppercase tracking-widest font-bold">Vidas</span>
                 </div>
                 <div className="flex flex-col">
                    <div className="flex items-center gap-1.5">
                      <Coins className="w-3.5 h-3.5 text-[#facc15]" />
-                     <span className="text-white text-sm font-bold font-mono">{profile.coins + currentCoins}</span>
+                     <span className="text-white text-sm font-bold font-mono">{Number(profile.coins || 0) + Number(currentCoins || 0)}</span>
                    </div>
                    <span className="text-[8px] text-white/40 uppercase tracking-widest font-bold">Moedas</span>
                 </div>
                 <div className="flex flex-col">
                    <div className="flex items-center gap-1.5">
                      <Target className="w-3.5 h-3.5 text-[#c084fc]" />
-                     <span className="text-white text-sm font-bold font-mono">{currentLevel}</span>
+                     <span className="text-white text-sm font-bold font-mono">{Number(currentLevel || 1)}</span>
                    </div>
                    <span className="text-[8px] text-white/40 uppercase tracking-widest font-bold">Nível</span>
                 </div>
@@ -317,18 +505,55 @@ export default function GlobalHUD() {
         {/* Action (Right) */}
         <div className="flex flex-col gap-3 pointer-events-auto items-end">
           {screen === "game" ? (
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              onClick={() => setIsPaused(!isPaused)}
-              className="w-12 h-12 glass rounded-2xl flex items-center justify-center text-white border border-[#00d2ff]/30 shadow-[0_0_15px_rgba(0,210,255,0.2)]"
-            >
-              {isPaused ? (
-                <Play className="w-6 h-6 text-[#00ffaa]" fill="currentColor" />
-              ) : (
-                <Pause className="w-6 h-6 text-[#00d2ff]" fill="currentColor" />
-              )}
-            </motion.button>
+            <div className="flex flex-col gap-3 items-end">
+              <motion.button
+                whileHover={{ scale: 1.05 }}
+                whileTap={{ scale: 0.95 }}
+                onClick={() => setIsPaused(!isPaused)}
+                className="w-12 h-12 glass rounded-2xl flex items-center justify-center text-white border border-[#00d2ff]/30 shadow-[0_0_15px_rgba(0,210,255,0.2)]"
+              >
+                {isPaused ? (
+                  <Play className="w-6 h-6 text-[#00ffaa]" fill="currentColor" />
+                ) : (
+                  <Pause className="w-6 h-6 text-[#00d2ff]" fill="currentColor" />
+                )}
+              </motion.button>
+              
+              {/* Emote Button */}
+              <div className="relative">
+                <motion.button
+                   whileHover={{ scale: 1.05 }}
+                   whileTap={{ scale: 0.95 }}
+                   onClick={() => setIsEmoteMenuOpen(!isEmoteMenuOpen)}
+                   className="w-12 h-12 glass rounded-2xl flex items-center justify-center text-white border border-yellow-500/30 shadow-[0_0_15px_rgba(255,215,0,0.2)]"
+                >
+                   <span className="text-xl">😃</span>
+                </motion.button>
+
+                <AnimatePresence>
+                   {isEmoteMenuOpen && (
+                     <motion.div
+                       initial={{ opacity: 0, scale: 0.5, x: 20 }}
+                       animate={{ opacity: 1, scale: 1, x: 0 }}
+                       exit={{ opacity: 0, scale: 0.5, x: 20 }}
+                       className="absolute right-14 top-0 glass rounded-2xl p-2 flex gap-2 border border-white/20 shadow-2xl z-[100]"
+                     >
+                       {emotes.map((e, idx) => (
+                         <motion.button
+                           key={idx}
+                           whileHover={{ scale: 1.2, y: -2 }}
+                           whileTap={{ scale: 0.9 }}
+                           onClick={() => handleSendEmote(e)}
+                           className="w-10 h-10 flex items-center justify-center text-2xl hover:bg-white/10 rounded-xl transition-colors"
+                         >
+                           {e}
+                         </motion.button>
+                       ))}
+                     </motion.div>
+                   )}
+                </AnimatePresence>
+              </div>
+            </div>
           ) : (
             <motion.button
               whileHover={{ scale: 1.05 }}
@@ -353,6 +578,73 @@ export default function GlobalHUD() {
             </motion.button>
           )}
         </div>
+      </div>
+
+      {/* Global Chat Interface (Bottom Left) */}
+      <div className="fixed bottom-6 left-6 z-[100] flex flex-col gap-3 pointer-events-none">
+        <AnimatePresence>
+          {isChatOpen && (
+            <motion.div
+              initial={{ opacity: 0, y: 20, scale: 0.9 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 20, scale: 0.9 }}
+              className="w-64 h-80 glass rounded-2xl border border-white/20 shadow-2xl flex flex-col pointer-events-auto overflow-hidden bg-black/60 backdrop-blur-xl"
+            >
+               <div className="p-3 border-b border-white/10 flex justify-between items-center bg-gradient-to-r from-[#00d2ff]/10 to-transparent">
+                  <span className="text-[10px] font-black text-white uppercase tracking-[0.2em] font-orbitron">Chat Global</span>
+                  <button onClick={() => setIsChatOpen(false)} className="text-white/40 hover:text-white transition-colors">
+                    <X className="w-4 h-4" />
+                  </button>
+               </div>
+
+               <div className="flex-1 overflow-y-auto p-3 flex flex-col gap-2 scrollbar-hide">
+                  {displayChat.length === 0 && (
+                    <div className="text-center text-white/20 text-[9px] uppercase tracking-widest mt-10">Inicie a conversa...</div>
+                  )}
+                  {displayChat.map((msg) => (
+                    <div key={msg.id} className="flex flex-col gap-0.5">
+                       <div className="flex items-center gap-2">
+                          <span className={`text-[8px] font-bold uppercase truncate max-w-[80px] ${msg.userId === 'SYSTEM' ? 'text-yellow-400' : 'text-[#00ffaa]'}`}>{msg.userName}</span>
+                          <span className="text-[7px] text-white/20 font-mono">
+                            {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </span>
+                       </div>
+                       <p className={`text-[11px] text-white font-medium leading-tight ${msg.userId === 'SYSTEM' ? 'italic text-white/60' : ''} ${msg.type === 'emote' ? 'text-2xl' : ''}`}>
+                         {msg.text}
+                       </p>
+                    </div>
+                  ))}
+               </div>
+
+               <div className="p-3 bg-black/40 border-top border-white/10 flex gap-2">
+                  <input 
+                    type="text"
+                    value={chatMessage}
+                    onChange={(e) => setChatMessage(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()}
+                    placeholder="Mensagem..."
+                    className="flex-1 bg-white/5 border border-white/10 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-[#00d2ff]/40 transition-colors"
+                  />
+                  <button 
+                    onClick={handleSendMessage}
+                    className="w-8 h-8 rounded-lg bg-[#00d2ff]/20 flex items-center justify-center text-[#00d2ff] hover:bg-[#00d2ff]/40 transition-all border border-[#00d2ff]/20"
+                  >
+                    🚀
+                  </button>
+               </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <motion.button
+          whileHover={{ scale: 1.05 }}
+          whileTap={{ scale: 0.95 }}
+          onClick={() => setIsChatOpen(!isChatOpen)}
+          className="w-12 h-12 glass rounded-2xl flex items-center justify-center text-white border border-[#00d2ff]/30 shadow-[0_0_15px_rgba(0,210,255,0.2)] pointer-events-auto relative bg-[#1a1a2e]/60"
+        >
+          <div className="absolute top-0 right-0 w-3 h-3 bg-[#00ffaa] rounded-full border-2 border-[#1a1a2e] animate-pulse" />
+          <Globe className="w-5 h-5 text-[#00d2ff]" />
+        </motion.button>
       </div>
 
       {/* Screen Dimmer for Pause */}
@@ -484,27 +776,53 @@ export default function GlobalHUD() {
                     <span className="text-[10px] text-white/40 uppercase tracking-widest font-bold">Código de Presente</span>
                     <div className="flex gap-2">
                       <input
-                        id="giftCodeInput"
+                        value={promoCodeInput}
+                        onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())}
                         placeholder="EX: START2026"
                         className="flex-1 bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-white text-[10px] font-mono focus:outline-none focus:border-[#c084fc]/50 transition-colors"
                       />
                       <Button
                         variant="secondary"
                         className="px-4 py-2 text-[8px] h-auto whitespace-nowrap"
+                        disabled={isRedeeming || !promoCodeInput.trim()}
                         onClick={async () => {
-                          const input = document.getElementById('giftCodeInput') as HTMLInputElement;
-                          const code = input.value.trim();
-                          if (!code) return;
+                          const code = promoCodeInput.trim();
+                          setIsRedeeming(true);
+                          setPromoStatus(null);
                           
                           const { redeemGiftCode } = useGameStore.getState();
                           const result = await redeemGiftCode(code);
-                          window.alert(result.message);
-                          if (result.success) input.value = '';
+                          
+                          let statusType: 'success' | 'warn' | 'error' = 'error';
+                          if (result.success) statusType = 'success';
+                          else if (result.message.includes("já foi")) statusType = 'warn';
+
+                          setPromoStatus({ message: result.message, type: statusType });
+                          setIsRedeeming(false);
+                          
+                          if (result.success) setPromoCodeInput('');
+                          
+                          setTimeout(() => setPromoStatus(null), 3000);
                         }}
                       >
-                        RESGATAR
+                        {isRedeeming ? "..." : "RESGATAR"}
                       </Button>
                     </div>
+                    <AnimatePresence>
+                      {promoStatus && (
+                        <motion.span
+                          initial={{ opacity: 0, y: -5 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0 }}
+                          className={`text-[9px] font-bold uppercase tracking-widest text-center mt-1 ${
+                            promoStatus.type === 'success' ? 'text-[#00ffaa]' : 
+                            promoStatus.type === 'warn' ? 'text-orange-400' : 'text-red-400'
+                          }`}
+                        >
+                          {promoStatus.message}
+                        </motion.span>
+                      )}
+                    </AnimatePresence>
                   </div>
 
                   <span className="text-xs text-white/40 font-mono tracking-widest flex items-center gap-2">
@@ -612,6 +930,8 @@ export default function GlobalHUD() {
               <h2 className="text-2xl font-bold font-orbitron uppercase tracking-[0.2em] text-red-500 mb-8 text-center drop-shadow-[0_0_10px_rgba(255,0,0,0.5)]">
                 COMANDO CENTRAL
               </h2>
+
+              <AdminPanel />
 
               <div className="flex flex-col gap-8">
                  {/* NOVA SEÇÃO: TRANSFERIR MOEDAS */}
@@ -768,6 +1088,59 @@ export default function GlobalHUD() {
         )}
       </AnimatePresence>
       <RewardsModal />
+
+      {/* Quick Access Inventory HUD */}
+      <AnimatePresence>
+        {screen === "game" && profile.inventory && (
+          <div className="fixed bottom-32 sm:bottom-6 right-6 z-[101] flex flex-col items-end gap-3 pointer-events-auto">
+            {/* Retractable Menu */}
+            <AnimatePresence>
+              {isInventoryOpen && (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.8, y: 20 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.8, y: 20 }}
+                  className="bg-black/90 backdrop-blur-2xl border border-white/20 p-3 rounded-3xl shadow-[0_0_50px_rgba(0,0,0,0.8)] flex flex-col gap-2 mb-2 min-w-[180px]"
+                >
+                  {(['escudo_manual', 'bomba_limpeza', 'super_tiro'] as const).map((itemId, idx) => {
+                    const qty = profile.inventory[itemId] || 0;
+                    return (
+                      <button
+                        key={itemId}
+                        onClick={() => requestItemUse(itemId)}
+                        disabled={qty <= 0}
+                        className={`relative p-3 rounded-2xl transition-all flex items-center gap-3 border ${qty > 0 ? 'bg-white/5 hover:bg-white/10 border-white/10' : 'opacity-40 grayscale border-transparent cursor-not-allowed'}`}
+                      >
+                         <span className="text-2xl">
+                           {itemId === 'escudo_manual' ? '🛡️' : itemId === 'bomba_limpeza' ? '💣' : '⚡'}
+                         </span>
+                         <div className="flex flex-col items-start pr-4">
+                            <span className="text-[10px] font-black text-[#00ffaa]">{qty} Cargas</span>
+                            <span className="text-[8px] text-white/50 uppercase font-bold">Atalho [{idx + 1}]</span>
+                         </div>
+                      </button>
+                    );
+                  })}
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Backpack Button */}
+            <motion.button
+              whileTap={{ scale: 0.95 }}
+              onClick={() => setIsInventoryOpen(!isInventoryOpen)}
+              className={`w-14 h-14 rounded-2xl flex items-center justify-center border transition-all shadow-xl relative ${isInventoryOpen ? 'bg-[#00d2ff] border-[#00d2ff] text-black ring-4 ring-[#00d2ff]/20' : 'bg-black/60 border-white/20 text-white hover:border-white/40'}`}
+            >
+               <Briefcase className={isInventoryOpen ? "w-6 h-6" : "w-6 h-6 opacity-80"} />
+               {Object.values(profile.inventory).reduce((a, b) => a + b, 0) > 0 && (
+                  <span className="absolute -top-2 -right-2 w-6 h-6 bg-red-500 rounded-full text-[10px] flex items-center justify-center font-black text-white border-2 border-black shadow-lg">
+                     {Object.values(profile.inventory).reduce((a, b) => a + b, 0)}
+                  </span>
+               )}
+            </motion.button>
+          </div>
+        )}
+      </AnimatePresence>
     </>
   );
 }

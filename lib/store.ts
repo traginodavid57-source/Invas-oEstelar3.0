@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { db, auth, testConnection } from "./firebase";
 import { assertAuth, handleFirestoreError, OperationType } from "./firestore-debug";
-import { doc, getDoc, setDoc, updateDoc, onSnapshot, increment, arrayUnion } from "firebase/firestore";
+import { doc, getDoc, setDoc, updateDoc, onSnapshot, increment, arrayUnion, deleteField, serverTimestamp, collection, addDoc, query, orderBy, limit } from "firebase/firestore";
 import { signOut, linkWithCredential, EmailAuthProvider, User, onAuthStateChanged } from "firebase/auth";
 import { saveRecoveryEmail } from "./social-actions";
 import emailjs from "@emailjs/browser";
@@ -25,6 +25,23 @@ export interface Weapon {
   description: string;
 }
 
+export interface DailyMission {
+  id: string;
+  type: 'meteor' | 'coin' | 'match';
+  target: number;
+  progress: number;
+  reward: number;
+  claimed: boolean;
+  description: string;
+}
+
+export interface Achievement {
+  id: string;
+  name: string;
+  description: string;
+  unlockedAt: number;
+}
+
 export interface PlayerProfile {
   id: string;
   name: string;
@@ -36,21 +53,35 @@ export interface PlayerProfile {
   role: "player" | "admin";
   unlockedSkins: string[];
   equippedSkin: string;
+  unlockedShips: string[];
+  equippedShip: string;
   unlockedWeapons: string[];
   equippedWeapon: string;
+  unlockedDrones: string[];
+  equippedDrone: string | null;
   recoveryEmail?: string;
   isVerified: boolean;
-  redeemedCodes: string[];
+  usedCodes: string[];
+  inventory: {
+    escudo_manual: number;
+    bomba_limpeza: number;
+    super_tiro: number;
+  };
+  unlockedSectors: string[];
+  lastSector: string;
   lastCheckInDate: string | null;
   consecutiveDays: number;
   dailyMissions: DailyMission[];
+  achievements: Achievement[];
   lastMissionsRefresh: string | null;
   settings: {
     soundEnabled: boolean;
     musicEnabled: boolean;
     vibrationEnabled: boolean;
     mobileControlSensitivity: number;
+    masterVolume: number;
   };
+  firstTime: boolean;
   upgrades: {
     velocidadeTiro: number;
     cadenciaTiro: number;
@@ -71,21 +102,35 @@ export const defaultProfile: PlayerProfile = {
   role: "player",
   unlockedSkins: ["basic"],
   equippedSkin: "basic",
+  unlockedShips: ["interceptor"],
+  equippedShip: "interceptor",
   unlockedWeapons: ["laser_basic"],
   equippedWeapon: "laser_basic",
+  unlockedDrones: [],
+  equippedDrone: null,
   recoveryEmail: "",
   isVerified: false,
-  redeemedCodes: [],
+  usedCodes: [],
+  inventory: {
+    escudo_manual: 0,
+    bomba_limpeza: 0,
+    super_tiro: 0,
+  },
+  unlockedSectors: ["Asteroides"],
+  lastSector: "Asteroides",
   lastCheckInDate: null,
   consecutiveDays: 0,
   dailyMissions: [],
   lastMissionsRefresh: null,
+  achievements: [],
   settings: {
     soundEnabled: true,
     musicEnabled: true,
     vibrationEnabled: true,
     mobileControlSensitivity: 1.0,
+    masterVolume: 80,
   },
+  firstTime: true,
   upgrades: {
     velocidadeTiro: 1,
     cadenciaTiro: 1,
@@ -117,6 +162,10 @@ interface GameState {
   gainCoins: (amount: number) => Promise<void>;
   showMissionAlert: string | null;
   setShowMissionAlert: (val: string | null) => void;
+  showAchievementAlert: Achievement | null;
+  setShowAchievementAlert: (val: Achievement | null) => void;
+  unlockAchievement: (achievementId: string, silent?: boolean) => Promise<void>;
+  checkRetroactiveAchievements: () => Promise<void>;
   isRewardsModalOpen: boolean;
   setIsRewardsModalOpen: (val: boolean) => void;
   rewardsTab: "checkin" | "missions";
@@ -138,6 +187,11 @@ interface GameState {
   maxLives: number;
   isShieldActive: boolean;
   shieldProgress: number; // 0 to 1
+  requestItemUse: (tipo: "escudo_manual" | "bomba_limpeza" | "super_tiro") => Promise<void>;
+  lastItemEffect: { tipo: string; timestamp: number } | null;
+  setLastItemEffect: (effect: { tipo: string; timestamp: number } | null) => void;
+  isInventoryOpen: boolean;
+  setIsInventoryOpen: (val: boolean) => void;
   isPaused: boolean;
   isSettingsOpen: boolean;
   isAdminOpen: boolean;
@@ -145,6 +199,8 @@ interface GameState {
   setGameMode: (mode: "classic" | "boss" | "gold_rush" | "extreme" | "invasion" | "fleet_defense" | "time_race" | "chaos_roulette" | "pvp_duel") => void;
   
   // Cyclical Difficulty System
+  currentSector: number;
+  setSector: (sector: number) => void;
   bossLevel: number;
   cycleScore: number;
   baseSpeed: number;
@@ -210,10 +266,33 @@ interface GameState {
   setIsAdminOpen: (val: boolean) => void;
   transferCoins: (targetUserId: string, amount: number, message: string) => Promise<void>;
   redeemGiftCode: (code: string) => Promise<{ success: boolean; message: string; reward?: number }>;
+  
+  // v8.0 Social & Chat
+  globalChat: {
+    id: string;
+    userId: string;
+    userName: string;
+    text: string;
+    type: "text" | "emote";
+    timestamp: number;
+  }[];
+  sendChatMessage: (text: string) => Promise<void>;
+  sendEmote: (emote: string) => Promise<void>;
+
   spendCoins: (amount: number) => Promise<void>;
   purchaseUpgrade: (upgradeId: string, cost: number) => Promise<void>;
+  activeEvent: string | null;
+  setActiveEvent: (event: string | null) => void;
+  triggerGlobalEvent: (event: string | null) => Promise<void>;
   purchaseSkin: (skinId: string, cost: number) => Promise<void>;
   purchaseWeapon: (weaponId: string, cost: number) => Promise<void>;
+  purchaseDrone: (droneId: string, cost: number) => Promise<void>;
+  purchaseInventoryItem: (itemId: keyof PlayerProfile['inventory'], cost: number) => Promise<void>;
+  purchaseShip: (shipId: string, cost: number) => Promise<void>;
+  equipShip: (shipId: string) => Promise<void>;
+  consumeInventoryItem: (itemId: keyof PlayerProfile["inventory"]) => Promise<boolean>;
+  compraItem: (itemId: string, type: "weapon" | "skin" | "drone" | "upgrade" | "consumable", cost: number) => Promise<void>;
+  equipDrone: (droneId: string | null) => Promise<void>;
   adminSetCoins: (amount: number) => Promise<void>;
   adminUnlockAll: () => Promise<void>;
   convertAnonymousAccount: (username: string, password: string, recoveryEmail?: string) => Promise<void>;
@@ -232,22 +311,112 @@ interface GameState {
 
 emailjs.init("YTVYsjFCSiU7hH01b");
 
+const sessionNotifiedAchievements = new Set<string>();
+
 export const useGameStore = create<GameState>((set, get) => ({
   screen: "auth",
-  setScreen: (screen) => set({ screen }),
+  setScreen: (screen) => {
+    console.log("🚀 NAVEGAÇÃO: Mudando para tela ->", screen);
+    // Auto-close any modals when changing primary screens
+    set({ 
+      isSettingsOpen: false, 
+      isInventoryOpen: false, 
+      isAdminOpen: false, 
+      isRewardsModalOpen: false,
+      isPaused: false,
+      screen 
+    });
+  },
   user: null,
   isAuthReady: false,
   setAuthReady: (isAuthReady) => set({ isAuthReady }),
 
+  globalChat: [],
+  sendChatMessage: async (text) => {
+    const { user, profile } = get();
+    if (!user || !profile.id) return;
+    
+    // Simple anti-spam: check last message if needed, but for now just send
+    try {
+      const chatRef = collection(db, "globalChat");
+      await addDoc(chatRef, {
+        userId: user.uid,
+        userName: profile.name || "Piloto",
+        text,
+        type: "text",
+        timestamp: Date.now()
+      });
+    } catch (e) {
+      console.error("Error sending chat message", e);
+    }
+  },
+
+  sendEmote: async (emote) => {
+    const { user, profile } = get();
+    if (!user || !profile.id) return;
+    
+    try {
+      const chatRef = collection(db, "globalChat");
+      await addDoc(chatRef, {
+        userId: user.uid,
+        userName: profile.name || "Piloto",
+        text: emote,
+        type: "emote",
+        timestamp: Date.now()
+      });
+    } catch (e) {
+      console.error("Error sending emote", e);
+    }
+  },
+
+  activeEvent: null,
+  setActiveEvent: (event) => set({ activeEvent: event }),
+  
+  triggerGlobalEvent: async (event: string | null) => {
+    try {
+      await setDoc(doc(db, "globalConfigs", "climate"), {
+        currentEvent: event,
+        updatedAt: serverTimestamp(),
+        triggeredBy: get().user?.uid || "admin"
+      });
+    } catch (e) {
+      console.error("Error triggering global event", e);
+    }
+  },
+
   initAuth: () => {
     if (get().isAuthReady) return;
     
-    const unsub = onAuthStateChanged(auth, (user) => {
+    onAuthStateChanged(auth, (user) => {
       set({ user, isAuthReady: true });
+
+      // Listen to Global Chat
+      const chatQuery = query(collection(db, "globalChat"), orderBy("timestamp", "desc"), limit(20));
+      onSnapshot(chatQuery, (snap) => {
+        const messages: any[] = [];
+        snap.forEach(doc => {
+          messages.push({ id: doc.id, ...doc.data() });
+        });
+        
+        set({ globalChat: messages.reverse() });
+      });
+
+      // Listen to global climate
+      onSnapshot(doc(db, "globalConfigs", "climate"), (snapshot) => {
+        if (snapshot.exists()) {
+          const event = snapshot.data().currentEvent;
+          if (get().activeEvent !== event) {
+            set({ activeEvent: event });
+          }
+        }
+      });
+
       if (user) {
         testConnection(); // Verify connection now that we are supposedly authed
         get().loadProfileWithId(user.uid, user.email || undefined);
       } else {
+        // Clear session on logout
+        sessionNotifiedAchievements.clear();
         set({
           profile: defaultProfile,
           isProfileLoaded: false,
@@ -292,42 +461,23 @@ export const useGameStore = create<GameState>((set, get) => ({
           const data = docSnap.data();
           if (!data) return;
 
-          let unlockedSkins = (data.unlockedSkins as string[]) || ["basic"];
-          const equippedSkin = (data.equippedSkin as string) || "basic";
-          let unlockedWeapons = (data.unlockedWeapons as string[]) || ["laser_basic"];
-          const equippedWeapon = (data.equippedWeapon as string) || "laser_basic";
-          let coins = data.coins || 0;
-          let highScore = data.highScore || 0;
-          let upgrades = data.upgrades || defaultProfile.upgrades;
+          const unlockedSkins = Array.isArray(data.unlockedSkins) ? data.unlockedSkins : ["basic"];
+          const equippedSkin = typeof data.equippedSkin === "string" ? data.equippedSkin : "basic";
+          const unlockedShips = Array.isArray(data.unlockedShips) ? data.unlockedShips : ["interceptor"];
+          const equippedShip = typeof data.equippedShip === "string" ? data.equippedShip : "interceptor";
+          const unlockedWeapons = Array.isArray(data.unlockedWeapons) ? data.unlockedWeapons : ["laser_basic"];
+          const equippedWeapon = typeof data.equippedWeapon === "string" ? data.equippedWeapon : "laser_basic";
+          const unlockedDrones = Array.isArray(data.unlockedDrones) ? data.unlockedDrones : [];
+          const equippedDrone = typeof data.equippedDrone === "string" ? data.equippedDrone : null;
+          const achievements = Array.isArray(data.achievements) ? data.achievements : [];
+          const coins = typeof data.coins === "number" ? data.coins : (parseInt(data.coins) || 0);
+          const highScore = typeof data.highScore === "number" ? data.highScore : (parseInt(data.highScore) || 0);
           
-          // [GOD MODE RECOVERY] Special check for user.n14p5g (case insensitive for name, specific values)
-          const isTargetUser = data.name?.toLowerCase() === "user.n14p5g" || data.name === "user.n14p5g";
-          if (isTargetUser && (coins < 4110000 || highScore < 19099 || unlockedSkins.length < 10)) {
-            console.log("DEBUG: Aplicando GOD MODE para user.n14p5g");
-            const ALL_SKINS = ["basic", "common_1", "common_2", "alt", "uncommon_1", "uncommon_2", "neon", "rare_2", "rare_1", "rare", "super_rare_2", "super_rare_1", "super_rare", "legendary_1", "legendary_2", "legendary", "ultra_1", "ultra_2", "ultra", "mastery_common", "mastery_uncommon", "mastery_rare", "mastery_super", "mastery_legendary", "mastery_ultra"];
-            const ALL_WEAPONS = ["laser_basic", "triple_shot", "plasma_cannon"];
-            
-            coins = 4110000;
-            highScore = 19099;
-            unlockedSkins = ALL_SKINS;
-            unlockedWeapons = ALL_WEAPONS;
-            upgrades = {
-                velocidadeTiro: 15,
-                cadenciaTiro: 15,
-                duracaoEscudo: 15,
-                multiplicador: 15,
-                vidasExtras: 15
-            };
-
-            get().updateProfile({
-              coins,
-              highScore,
-              unlockedSkins,
-              unlockedWeapons,
-              upgrades
-            });
-          }
-
+          const upgrades = data.upgrades && typeof data.upgrades === "object" ? {
+             ...defaultProfile.upgrades,
+             ...data.upgrades
+          } : defaultProfile.upgrades;
+          
           set({
             profile: {
               ...defaultProfile,
@@ -338,19 +488,31 @@ export const useGameStore = create<GameState>((set, get) => ({
               highScore,
               unlockedSkins,
               equippedSkin,
+              unlockedShips,
+              equippedShip,
               unlockedWeapons,
               equippedWeapon,
+              unlockedDrones,
+              equippedDrone,
               upgrades,
               recoveryEmail: data.recoveryEmail || "",
               isVerified: data.isVerified || false,
-              redeemedCodes: data.redeemedCodes || [],
+              usedCodes: data.usedCodes || [],
+              inventory: data.inventory || { escudo_manual: 0, bomba_limpeza: 0, super_tiro: 0 },
+              unlockedSectors: data.unlockedSectors || ["Asteroides"],
+              lastSector: data.lastSector || "Asteroides",
+              achievements,
             } as PlayerProfile,
+            currentSector: (data.lastSector === "Nebulosa") ? 2 : 1,
             isProfileLoaded: true,
             screen: get().screen === "auth" ? "menu" : get().screen
           });
 
           // Check for Daily Systems (Missions/Check-in)
           get().checkDailySystems();
+
+          // v8.1 Retroactive Achievements check
+          get().checkRetroactiveAchievements();
 
           // Check for gifts
           if (data.lastGift && 
@@ -514,6 +676,85 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   showMissionAlert: null,
   setShowMissionAlert: (val) => set({ showMissionAlert: val }),
+  showAchievementAlert: null,
+  setShowAchievementAlert: (val) => set({ showAchievementAlert: val }),
+
+  unlockAchievement: async (achievementId, silent = false) => {
+    const { profile, user } = get();
+    if (!user || !profile.id) return;
+
+    // Check if ALREADY unlocked in Firestore
+    const alreadyUnlocked = profile.achievements?.some(a => a.id === achievementId);
+    
+    // If it's already in DB and we either want silence OR we already notified this session, skip.
+    if (alreadyUnlocked && (silent || sessionNotifiedAchievements.has(achievementId))) return;
+
+    const ACHIEVEMENTS_DATA: Record<string, { name: string; description: string }> = {
+      'ASTEROIDE_HUNTER': { name: 'Caçador de Asteroides', description: 'Destruiu 500 meteoros no total.' },
+      'SOLAR_SURVIVOR': { name: 'Sobrevivente Solar', description: 'Sobreviveu a uma Tempestade Solar sem danos.' },
+      'BOSS_SLAYER': { name: 'Exterminador de Chefes', description: 'Derrotou um Boss de elite.' },
+      'SPACE_RICH': { name: 'Magnata Espacial', description: 'Acumulou mais de 1.000.000 de moedas.' },
+      'VETERANO_NEBULOSA': { name: 'Veterano da Nebulosa', description: 'Derrotou o Destruidor de Nebulosas (Boss II).' },
+    };
+
+    const achievement = ACHIEVEMENTS_DATA[achievementId];
+    if (!achievement) return;
+
+    const newAchievement: Achievement = {
+       id: achievementId,
+       ...achievement,
+       unlockedAt: alreadyUnlocked ? (profile.achievements?.find(a => a.id === achievementId)?.unlockedAt || Date.now()) : Date.now()
+    };
+
+    try {
+      if (!alreadyUnlocked) {
+        await updateDoc(doc(db, "users", profile.id), {
+          achievements: arrayUnion(newAchievement)
+        });
+        
+        set({ 
+          profile: { 
+            ...get().profile, 
+            achievements: [...(get().profile.achievements || []), newAchievement]
+          }
+        });
+      }
+
+      // Display logic
+      if (!silent) {
+        sessionNotifiedAchievements.add(achievementId);
+        set({ showAchievementAlert: newAchievement });
+        setTimeout(() => set({ showAchievementAlert: null }), 4000);
+      }
+    } catch (e) {
+      console.error("Error unlocking achievement", e);
+    }
+  },
+
+  checkRetroactiveAchievements: async () => {
+    const { profile, isProfileLoaded } = get();
+    if (!isProfileLoaded || !profile.id) return;
+
+    const currentIds = profile.achievements?.map(a => a.id) || [];
+    
+    // Check requirements - we pass silent=true because HUD will monitor the achievements list and trigger celebration automatically
+    if (profile.coins >= 1000000 && !currentIds.includes('SPACE_RICH')) {
+      await get().unlockAchievement('SPACE_RICH', true);
+    }
+
+    if (profile.highScore >= 10000 && !currentIds.includes('BOSS_SLAYER')) {
+      await get().unlockAchievement('BOSS_SLAYER', true);
+    }
+
+    if (profile.highScore >= 20000 && !currentIds.includes('VETERANO_NEBULOSA')) {
+      await get().unlockAchievement('VETERANO_NEBULOSA', true);
+    }
+
+    if ((profile.enemiesDestroyed || 0) >= 500 && !currentIds.includes('ASTEROIDE_HUNTER')) {
+      await get().unlockAchievement('ASTEROIDE_HUNTER', true);
+    }
+  },
+
   isRewardsModalOpen: false,
   setIsRewardsModalOpen: (val) => set({ isRewardsModalOpen: val }),
   rewardsTab: "checkin",
@@ -670,6 +911,15 @@ export const useGameStore = create<GameState>((set, get) => ({
         });
       }
 
+      // v8.0 ACHIEVEMENT CHECKS
+      const finalProfile = get().profile;
+      if (finalProfile.coins >= 1000000) {
+        get().unlockAchievement('SPACE_RICH');
+      }
+      if (finalProfile.enemiesDestroyed >= 500) {
+        get().unlockAchievement('ASTEROIDE_HUNTER');
+      }
+
       console.log(`Match results saved atomically: +${coins} coins, ${score} score`);
     } catch (error) {
       console.error("Error saving match results", error);
@@ -686,6 +936,18 @@ export const useGameStore = create<GameState>((set, get) => ({
   maxLives: 3,
   isShieldActive: false,
   shieldProgress: 0,
+  lastItemEffect: null,
+  setLastItemEffect: (eff) => set({ lastItemEffect: eff }),
+  isInventoryOpen: false,
+  setIsInventoryOpen: (val) => set({ isInventoryOpen: val }),
+  requestItemUse: async (tipo) => {
+    const { consumeInventoryItem, setIsInventoryOpen } = get();
+    const success = await consumeInventoryItem(tipo);
+    if (success) {
+      set({ lastItemEffect: { tipo, timestamp: Date.now() } });
+      setIsInventoryOpen(false);
+    }
+  },
   isPaused: false,
   isSettingsOpen: false,
   isAdminOpen: false,
@@ -693,6 +955,21 @@ export const useGameStore = create<GameState>((set, get) => ({
   setGameMode: (gameMode) => set({ gameMode }),
 
   // Cyclical Difficulty Initial Values
+  currentSector: 1,
+  setSector: async (currentSector) => {
+    set({ currentSector });
+    const { profile, user } = get();
+    if (user && profile.id) {
+       try {
+         await updateDoc(doc(db, "users", profile.id), {
+           lastSector: currentSector === 1 ? "Asteroides" : "Nebulosa",
+           unlockedSectors: arrayUnion(currentSector === 1 ? "Asteroides" : "Nebulosa")
+         });
+       } catch (e) {
+         console.error("Erro ao persistir setor:", e);
+       }
+    }
+  },
   bossLevel: 1,
   cycleScore: 0,
   baseSpeed: 2.5, // baseSpeedInitial
@@ -714,13 +991,22 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   setBossActive: (val) => set({ isBossActive: val }),
 
-  fullResetDifficulty: () => set({
-    bossLevel: 1,
-    cycleScore: 0,
-    baseSpeed: 2.5,
-    isBossActive: false,
-    nextBossScore: 10000
-  }),
+  fullResetDifficulty: () => {
+    const { profile } = get();
+    const isNebula = profile.lastSector === "Nebulosa";
+    const startSector = isNebula ? 2 : 1;
+    const initialScore = isNebula ? 10000 : 0;
+
+    set({
+      currentSector: startSector,
+      currentScore: initialScore,
+      bossLevel: 1,
+      cycleScore: 0,
+      baseSpeed: 2.5,
+      isBossActive: false,
+      nextBossScore: initialScore + 10000
+    });
+  },
 
   lastProcessedTimestamp: null,
   lastGift: null,
@@ -731,7 +1017,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       const { profile, user } = get();
       if (user && profile.id) {
         try {
-          const { deleteField } = await import('firebase/firestore');
           await updateDoc(doc(db, "users", profile.id), {
             lastGift: deleteField()
           });
@@ -1012,39 +1297,86 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!user || !profile.id) throw new Error("Usuário não autenticado");
 
     const code = giftCode.trim().toUpperCase();
-    if (profile.redeemedCodes?.includes(code)) {
-      return { success: false, message: "Você já resgatou este código!" };
-    }
+    if (!code) return { success: false, message: "Digite um código válido." };
 
-    // Fixed code definitions
-    const GIFT_CODES: Record<string, number> = {
-      "START2026": 2000,
-      "GALAXIA": 1000,
-      "PILOTO": 500,
-      "ESTELAR": 1500,
-      "BOSS_KILLER": 5000,
-      "User.N14P5G_DEV": 10000,
-      "V7_RELEASE": 7000,
-      "BEMVINDO2026": 2026,
-      "GOD_MODE": 100000,
-      "LEGION": 3000
-    };
-
-    if (GIFT_CODES[code]) {
-      const reward = GIFT_CODES[code];
-      try {
-        await updateDoc(doc(db, "users", profile.id), {
-          coins: increment(reward),
-          redeemedCodes: arrayUnion(code)
-        });
-        return { success: true, message: `Sucesso! Você recebeu ${reward} moedas.`, reward };
-      } catch (e) {
-        console.error("Erro ao resgatar código", e);
-        return { success: false, message: "Erro ao processar resgate." };
+    try {
+      // 1. Check if user already redeemed this code
+      const redemptionRef = doc(db, "users", profile.id, "redeemedCodes", code);
+      const redemptionSnap = await getDoc(redemptionRef);
+      
+      if (redemptionSnap.exists() || profile.usedCodes?.includes(code)) {
+        return { success: false, message: "Este código já foi resgatado por você." };
       }
-    }
 
-    return { success: false, message: "Código inválido ou expirado." };
+      // 2. Fetch promo code info from global collection
+      const promoRef = doc(db, "promoCodes", code);
+      const promoSnap = await getDoc(promoRef);
+
+      if (!promoSnap.exists()) {
+        return { success: false, message: "Código inválido ou expirado." };
+      }
+
+      const promoData = promoSnap.data();
+      
+      // 3. Check expiration
+      if (promoData.expirationDate) {
+        const expiration = promoData.expirationDate.toMillis ? promoData.expirationDate.toMillis() : promoData.expirationDate;
+        if (Date.now() > expiration) {
+          return { success: false, message: "Código inválido ou expirado." };
+        }
+      }
+
+      // 4. Check if single use global (not requested but good to have if needed)
+
+      // 5. Apply Rewards
+      const rewardCoins = promoData.rewardCoins || 0;
+      const rewardSkins = promoData.rewardSkins || [];
+      const rewardInventory = promoData.rewardInventory || {}; // { escudo_manual: 1, ... }
+      
+      const userRef = doc(db, "users", profile.id);
+      const updates: any = {
+        coins: increment(rewardCoins),
+        usedCodes: arrayUnion(code)
+      };
+
+      if (rewardSkins.length > 0) {
+        updates.unlockedSkins = arrayUnion(...rewardSkins);
+      }
+
+      // v8.0 - Handle Inventory Items (Shields, Bombs, etc)
+      if (rewardInventory) {
+        Object.entries(rewardInventory).forEach(([item, amount]) => {
+          if (typeof amount === 'number') {
+            updates[`inventory.${item}`] = increment(amount);
+          }
+        });
+      }
+
+      // Execute redemption record and reward update
+      await setDoc(redemptionRef, {
+        redeemedAt: serverTimestamp(),
+        rewardCoins,
+        rewardSkins,
+        rewardInventory
+      });
+
+      await updateDoc(userRef, updates);
+
+      let successMsg = "✅ Sucesso!";
+      if (rewardCoins > 0) successMsg += ` +${rewardCoins} Moedas`;
+      if (rewardSkins.length > 0) successMsg += ` +${rewardSkins.length} Skins`;
+      if (rewardInventory && Object.keys(rewardInventory).length > 0) successMsg += " +Itens de Inventário";
+
+      return { 
+        success: true, 
+        message: successMsg,
+        reward: rewardCoins 
+      };
+
+    } catch (e) {
+      console.error("Erro ao validar código promocional:", e);
+      return { success: false, message: "⚠️ Falha na comunicação com o sistema de recompensas." };
+    }
   },
 
   spendCoins: async (amount) => {
@@ -1060,14 +1392,28 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   purchaseWeapon: async (weaponId: string, cost: number) => {
-    const { profile, spendCoins, user } = get();
-    if (!user || profile.coins < cost) return;
-    await spendCoins(cost);
-    if (!profile.id) return;
-    await updateDoc(doc(db, "users", profile.id), {
-      unlockedWeapons: arrayUnion(weaponId),
-      equippedWeapon: weaponId
-    });
+    const { profile, user } = get();
+    if (!user || !profile.id || profile.coins < cost) return;
+    
+    try {
+      // Optimistic update
+      set({
+        profile: {
+          ...profile,
+          coins: profile.coins - cost,
+          unlockedWeapons: Array.from(new Set([...profile.unlockedWeapons, weaponId])),
+          equippedWeapon: weaponId
+        }
+      });
+
+      await updateDoc(doc(db, "users", profile.id), {
+        coins: increment(-cost),
+        unlockedWeapons: arrayUnion(weaponId),
+        equippedWeapon: weaponId
+      });
+    } catch (e) {
+      console.error("Error purchasing weapon", e);
+    }
   },
 
   purchaseUpgrade: async (upgradeId, cost) => {
@@ -1077,12 +1423,26 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (currentLevel >= 15) return;
 
     try {
+      // Optimistic update
+      set({
+        profile: {
+          ...profile,
+          coins: profile.coins - cost,
+          upgrades: {
+            ...profile.upgrades,
+            [upgradeId]: currentLevel + 1
+          }
+        }
+      });
+
       await updateDoc(doc(db, "users", profile.id), {
         coins: increment(-cost),
         [`upgrades.${upgradeId}`]: increment(1)
       });
     } catch (e) {
       console.error("Error purchasing upgrade", e);
+      // Rollback would happen automatically via onSnapshot if we really wanted to be strict,
+      // but usually for small games we just log it.
     }
   },
 
@@ -1092,12 +1452,178 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (profile.unlockedSkins.includes(skinId)) return;
 
     try {
+      // Optimistic update
+      set({
+        profile: {
+          ...profile,
+          coins: profile.coins - cost,
+          unlockedSkins: Array.from(new Set([...profile.unlockedSkins, skinId]))
+        }
+      });
+
       await updateDoc(doc(db, "users", profile.id), {
         coins: increment(-cost),
         unlockedSkins: arrayUnion(skinId)
       });
     } catch (e) {
       console.error("Error purchasing skin", e);
+    }
+  },
+
+  purchaseDrone: async (droneId: string, cost: number) => {
+    const { profile, user } = get();
+    if (!user || !profile.id || profile.coins < cost) return;
+    if ((profile.unlockedDrones || []).includes(droneId)) return;
+
+    try {
+      // Optimistic update
+      set({
+        profile: {
+          ...profile,
+          coins: profile.coins - cost,
+          unlockedDrones: Array.from(new Set([...(profile.unlockedDrones || []), droneId])),
+          equippedDrone: droneId
+        }
+      });
+
+      await updateDoc(doc(db, "users", profile.id), {
+        coins: increment(-cost),
+        unlockedDrones: arrayUnion(droneId),
+        equippedDrone: droneId
+      });
+    } catch (e) {
+      console.error("Error purchasing drone", e);
+    }
+  },
+
+  purchaseInventoryItem: async (itemId, cost) => {
+    const { profile, user } = get();
+    if (!user || !profile.id || profile.coins < cost) return;
+
+    try {
+      const currentQty = profile.inventory?.[itemId] || 0;
+      
+      // Optimistic update
+      set({
+        profile: {
+          ...profile,
+          coins: profile.coins - cost,
+          inventory: {
+            ...profile.inventory,
+            [itemId]: currentQty + 1
+          }
+        }
+      });
+
+      await updateDoc(doc(db, "users", profile.id), {
+        coins: increment(-cost),
+        [`inventory.${itemId}`]: increment(1)
+      });
+    } catch (e) {
+      console.error("Error purchasing inventory item", e);
+    }
+  },
+
+  purchaseShip: async (shipId, cost) => {
+    const { profile, user } = get();
+    if (!user || !profile.id || profile.coins < cost) return;
+    if (profile.unlockedShips.includes(shipId)) return;
+
+    try {
+      // Optimistic update
+      set({
+        profile: {
+          ...profile,
+          coins: profile.coins - cost,
+          unlockedShips: Array.from(new Set([...profile.unlockedShips, shipId])),
+          equippedShip: shipId
+        }
+      });
+
+      await updateDoc(doc(db, "users", profile.id), {
+        coins: increment(-cost),
+        unlockedShips: arrayUnion(shipId),
+        equippedShip: shipId
+      });
+    } catch (e) {
+      console.error("Error purchasing ship", e);
+    }
+  },
+
+  equipShip: async (shipId) => {
+    const { profile, user } = get();
+    if (!user || !profile.id) return;
+    if (!profile.unlockedShips.includes(shipId)) return;
+
+    try {
+      set({
+        profile: {
+          ...profile,
+          equippedShip: shipId
+        }
+      });
+      await updateDoc(doc(db, "users", profile.id), {
+        equippedShip: shipId
+      });
+    } catch (e) {
+      console.error("Error equipping ship", e);
+    }
+  },
+
+  consumeInventoryItem: async (itemId) => {
+    const { profile, user } = get();
+    if (!user || !profile.id || !profile.inventory) return false;
+    
+    const currentQty = profile.inventory[itemId] || 0;
+    if (currentQty <= 0) return false;
+
+    try {
+      // Local update for immediate response
+      const nextInventory = { ...profile.inventory, [itemId]: currentQty - 1 };
+      set({
+        profile: {
+          ...profile,
+          inventory: nextInventory
+        }
+      });
+
+      // Firebase update
+      await updateDoc(doc(db, "users", profile.id), {
+        [`inventory.${itemId}`]: increment(-1)
+      });
+      return true;
+    } catch (e) {
+      console.error("Error consuming inventory item", e);
+      return false;
+    }
+  },
+
+  // Alias requested as 'compraItem' to resolve generic call errors in v8.0
+  compraItem: async (itemId: string, type: "weapon" | "skin" | "drone" | "upgrade" | "consumable", cost: number) => {
+    const { purchaseWeapon, purchaseSkin, purchaseDrone, purchaseUpgrade, purchaseInventoryItem } = get();
+    try {
+      if (type === "weapon") await purchaseWeapon(itemId, cost);
+      else if (type === "skin") await purchaseSkin(itemId, cost);
+      else if (type === "drone") await purchaseDrone(itemId, cost);
+      else if (type === "upgrade") await purchaseUpgrade(itemId, cost);
+      else if (type === "consumable") await purchaseInventoryItem(itemId as any, cost);
+    } catch (error) {
+      console.error("Erro na compra genérica:", error);
+      throw error;
+    }
+  },
+
+  equipDrone: async (droneId: string | null) => {
+    const { profile, user } = get();
+    if (!user || !profile.id) return;
+    if (droneId && !profile.unlockedDrones?.includes(droneId)) return;
+
+    try {
+      await updateDoc(doc(db, "users", profile.id), {
+        equippedDrone: droneId
+      });
+    } catch (e) {
+      console.error("Error equipping drone", e);
     }
   },
 

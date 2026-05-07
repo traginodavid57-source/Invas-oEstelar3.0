@@ -100,5 +100,31 @@ service cloud.firestore {
       // Allow user to set their own recovery email
       allow create, update: if isSignedIn() && incoming().uid == request.auth.uid;
     }
+    // Global Chat
+    match /globalChat/{messageId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && 
+                    incoming().userId == request.auth.uid &&
+                    incoming().text is string && 
+                    incoming().text.size() <= 200;
+    }
+
+    // Global Configs (Climate, etc)
+    match /globalConfigs/{configId} {
+      allow read: if true;
+      allow write: if isSignedIn();
+    }
+
+    // Promo Codes
+    match /promoCodes/{code} {
+      allow read: if isSignedIn();
+    }
+
+    // User Redemption Tracking
+    match /users/{userId}/redeemedCodes/{code} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && 
+                    incoming().redeemedAt == request.time;
+    }
   }
 }

@@ -1,3 +1,226 @@
+# 🎖️ INVASÃO ESTELAR - v8.0 (ACHIEVEMENT PERSISTENCE FIX)
+Data: 07 de Maio de 2026
+
+## 🏆 CONQUISTAS:
+- **Persistence Fix:** Corrigida falha no salvamento da conquista 'Veterano da Nebulosa' no Firestore.
+- **Write Confirmation:** Implementada chamada direta ao `unlockAchievement` com confirmação de estado.
+- **Sync de IDs:** Sincronizado o ID `VETERANO_NEBULOSA` entre o motor do jogo, store e interface do perfil.
+- **Retroactive Sync:** Adicionada verificação retroativa para garantir que pilotos que já atingiram a pontuação necessária recebam suas medalhas.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v8.0 (AUDIO ARCHITECTURE SCAN)
+Data: 07 de Maio de 2026
+
+## 🛠️ ARQUITETURA DE SOM:
+- **Audio Deep Scan:** Realizada varredura completa no sistema de som para corrigir o autoplay do menu.
+- **Sincronização de Perfil:** Corrigida a sincronização entre o carregamento do perfil e o início da trilha sonora com fallbacks seguros.
+- **Unlock de Interação:** Garantido o desbloqueio do áudio na primeira interação do usuário (clique/toque) com a interface global.
+- **Guarda de Transição:** Implementada trava `isPlayingBgm` para evitar gagueira (stutter) durante trocas rápidas de tela.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v8.0 (AUDIO RESTORATION & MENU BGM)
+
+# 🎖️ INVASÃO ESTELAR - v8.0 (THE GRAND FINALE)
+Data: 07 de Maio de 2026
+
+## 🛠️ FINALIZAÇÃO ÉPICA:
+- **Tutorial para Iniciantes:** Sistema de overlays explicativos com pausa automática para novos pilotos.
+- **Sonoplastia Dinâmica:** Lógica de áudio 2.0 com BGM variando por setor e SFX espaciais de alta fidelidade.
+- **O Destruidor (Boss II):** Novo desafio aos 20.000 pontos com tiro triplo e suporte de drones.
+- **Conquista de Elite:** Adicionada a medalha 'Veterano da Nebulosa' com recompensa massiva de 50k moedas.
+- **Estabilização de Áudio:** Corrigido bug de inicialização ('s' is not defined) que travava o jogo.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v8.0 (DEEP CODE SCAN & RANKING FIX)
+Data: 07 de Maio de 2026
+
+## 🛠️ VARREDURA E CORREÇÃO DE FLUXO:
+- **Fim da Restrição:** Removida a obrigatoriedade de e-mail verificado para visualizar o Ranking (debug mode).
+- **Log de Diagnóstico:** Implementados logs em tempo real para rastrear a transição de telas e montagem de componentes.
+- **Prioridade Crítica:** Elevado o Z-Index do Ranking para 10050, garantindo que ele se sobreponha a qualquer modal ou HUD.
+- **Sincronização de Navegação:** Ajustada a função 'setScreen' p/ fechar automaticamente modais de Ajustes e Inventário antes de abrir o placar.
+- **Verificação de Componente:** Validada a renderização condicional no roteador principal (page.tsx).
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v8.0 (RANKING SYSTEM FIX)
+Data: 07 de Maio de 2026
+
+## 🛠️ CORREÇÕES DEFINITIVAS:
+- **Navegação Global:** O Painel de Ranking agora utiliza o roteador de telas global, resolvendo falhas de sobreposição e transição.
+- **Prioridade de Camadas:** Implementado z-index dinâmico (z-[10001]) que garante que o Ranking apareça sobre o HUD e Modais.
+- **Fechamento Automático:** Modais de Ajustes e Inventário agora fecham automaticamente ao solicitar o Ranking.
+- **Diagnostic Logging:** Adicionados logs de confirmação de transição para monitoramento de bugs de UI.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v8.0 (UI & FEEDBACK POLISH)
+
+# 🎖️ INVASÃO ESTELAR - v8.0 (PARTE 8: BALANCED SHIP CLASSES)
+Data: 06 de Maio de 2026
+
+## 🛠️ REBALANCEAMENTO E CLASSES:
+- **Teto de Preço:** Limite máximo de 700.000 moedas para naves de elite.
+- **Classes Técnicas:**
+  - **Interceptadora:** Modelo básico gratuito e equilibrado.
+  - **Sonda Exploradora (250k):** Magnetismo 2x maior para farm eficiente moedas.
+  - **Fenix de Assalto (450k):** Cadência de tiro ampliada em 30% (projéteis vermelhos).
+  - **Baluarte Pesada (700k):** Tanque com escudo de 12s, +1 vida extra e rastro laranja.
+- **Interface da Garagem:** Novo sistema de comparação com barras de status (Velocidade, Ataque, Defesa).
+- **Persistência Firestore:** Seleção de nave agora é salva na nuvem.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v8.0 (FINAL BUG FIX & INVENTORY)
+Data: 06 de Maio de 2026
+
+## 🛠️ CORREÇÕES E MELHORIAS:
+- **Bug Fix:** Corrigido erro de referência `coins is not defined` no salvamento de partidas.
+- **Mochila de Inventário:** Interface HUD renovada com botão retrátil no canto inferior direito.
+- **Isolamento de Estoque:** Blindagem total contra subtração cruzada de itens e valores negativos.
+- **Log de Salvamento:** Mensagens de debug traduzidas e corrigidas para maior estabilidade.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v8.0 (INVENTORY REFORM & CRITICAL BUG FIX)
+Data: 06 de Maio de 2026
+
+## 🛠️ CORREÇÕES E MELHORIAS:
+- **Bug Fix:** Resolvido erro de referência `get is not defined` que impedia o salvamento de partidas.
+- **Mochila Tática:** Nova interface de inventário retrátil, limpando o HUD e facilitando o uso estratégico.
+- **Consumo Seguro:** Implementado sistema anti-vazamento de estoque, garantindo que o uso de itens seja preciso e isolado.
+- **Proteção Anti-Negativo:** Travas de segurança impedem o consumo de cargas inexistentes no Firestore.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v8.0 (TOTAL INVENTORY REFORM)
+Data: 06 de Maio de 2026
+
+## 🎒 REFORMA DO INVENTÁRIO:
+- **Botão de Mochila:** Interface simplificada com botão retrátil de acesso rápido para consumíveis.
+- **Isolamento de Itens:** Corrigido bug de "subtração cruzada" onde o uso de um item afetava o estoque de outro.
+- **Prevenção de Negativos:** Sistema mestre de consumo agora valida rigorosamente o estoque antes de qualquer ação.
+- **Eficiência de Execução:** Efeitos visuais e lógicos de itens agora são processados de forma atômica, evitando spam e bugs de frames.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v8.0 (SECTOR CHECKPOINT SYSTEM)
+Data: 06 de Maio de 2026
+
+## 🚩 CHECKPOINTS E DIFICULDADE:
+- **Checkpoint de Setor:** Pilotos que desbloquearam a `Nebulosa de Plasma` agora iniciam suas partidas diretamente com 10.000 pontos.
+- **Progressão Geográfica:** O jogo carrega automaticamente o último setor salvo no seu perfil do Firebase.
+- **Nebulosa Desafiadora:** Inimigos no Setor 2 são +20% mais rápidos e surgem com uma frequência +25% maior.
+- **Prevenção de Spam de Boss:** Ajustada lógica de spawn para garantir que o Boss só surja após o progresso real dentro do novo setor.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v8.0 (CRITICAL BUG FIX)
+Data: 06 de Maio de 2026
+
+## 🛠️ CORREÇÕES E PERSISTÊNCIA:
+- **ReferenceError Fix:** Corrigido erro de `sessionNotifiedAchievements` que travava o jogo ao derrotar o Boss ou ganhar medalhas.
+- **Setor Persistente:** O seu progresso de setor agora é salvo no Firestore. Ao recarregar o jogo, você poderá continuar da `Nebulosa de Plasma` (se desbloqueada).
+- **Lógica de Boss:** Refinamento na detecção de colisão e HP dos Chefões para garantir confrontos equilibrados e sem erros de script.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v8.0 (PARTE 6: BOSS PROGRESSION SYSTEM)
+Data: 06 de Maio de 2026
+
+## 🌌 EXPANSÃO GALÁCTICA:
+- **Sistema de Setores:** O jogo agora possui progressão geográfica. Comece no `Cinturão de Asteroides` e desbloqueie a `Nebulosa de Plasma`.
+- **Boss de Transição:** O Setor 2 é desbloqueado exclusivamente ao derrotar o Chefão que surge aos 10.000 pontos.
+- **Dificuldade Evolutiva:** O Setor 2 aumenta a velocidade base dos inimigos em 20%.
+- **Economia Avançada:** Multiplicador de pontos elevado para 1.5x no Setor 2.
+- **Atmosfera Imersiva:** Transição dinâmica de cenário com fundo de nebulosa neon e visual roxo/azul ao entrar no novo setor.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v8.0 (PROMO CODE FEEDBACK FIX)
+Data: 06 de Maio de 2026
+
+## 📢 FEEDBACK E SEGURANÇA:
+- **Mensagens de Status:** Implementado sistema de alertas visuais (sucesso, erro, duplicidade) com duração de 4 segundos.
+- **Trava de Uso Único:** Reforçada a verificação para impedir que o mesmo piloto resgate o mesmo código mais de uma vez.
+- **Limpeza de UI:** O campo de feedback agora limpa automaticamente após a validação.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v8.0 (ADMIN PROMO GENERATOR)
+Data: 06 de Maio de 2026
+
+## 👑 CONTROLE E GESTÃO:
+- **Gerador de Promo Codes:** Nova interface no Painel de Admin para criação instantânea de códigos de recompensa.
+- **Automação de Validade:** Códigos gerados pelo admin agora recebem automaticamente uma validade de 30 dias.
+- **Integração Firestore:** Sincronização direta com a coleção de códigos globais para ativação imediata.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v8.0 (PARTE 5: FIREBASE PROMO CODES)
+Data: 06 de Maio de 2026
+
+## 🎖️ CÓDIGOS PROMOCIONAIS:
+- **Promo Codes no Firestore:** Migração completa da lógica fixa para o servidor para segurança reforçada.
+- **Validação Inteligente:** O sistema agora verifica automaticamente a existência, validade temporal e resgates prévios via UID.
+- **Feedback UI:** Nova interface no Perfil com feedback em tempo real para o piloto.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v8.0 (UI REFINEMENT & CHAT VALIDATION)
+Data: 06 de Mai de 2026
+
+## 🏆 REFINAMENTOS FINAIS:
+- **Ranking em Tela Cheia:** O placar global agora abre em um Modal premium (overlay) com efeito blur e animação de entrada.
+- **Validação de Chat:** Adicionada mensagem de boas-vindas do Sistema Estelar para confirmar a integridade da comunicação multiplayer.
+- **Emotes Dinâmicos:** Ajustada a física dos emotes e balões de fala para subirem suavemente sobre a nave com fade-out gradual.
+- **UX Co-Op:** Melhorada a detecção de parceiros para exibição de mensagens no radar de combate.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v8.0 (PARTE 4: MULTIPLAYER SOCIAL)
+Data: 06 de Maio de 2026
+
+## 💬 COMUNICAÇÃO EM TEMPO REAL:
+- **Chat Global:** Sistema de mensagens rápidas integrado ao Firestore com balões de fala sobre as naves.
+- **Sistema de Emotes:** Menu de reações rápidas (🔥, 🚀, 🛡️, etc) com animação flutuante sobre o jogador.
+- **Anti-Spam:** Proteção de cadência de mensagens (1 a cada 2s) para manter a harmonia galáctica.
+- **Hierarquia Visual:** Pop-ups de chat e emotes integrados diretamente ao Canvas com efeito fade-out.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v8.0 (ACHIEVEMENT POP-UP HOTFIX)
+Data: 06 de Maio de 2026
+
+## 🏆 NOTIFICAÇÕES & UI REFORÇADAS:
+- **Pop-up Premium:** Alerta de conquista redesenhado com tema dourado vibrante e animação de escala centralizada.
+- **Fila de Celebração:** Conquistas antigas agora são detectadas e notificadas sequencialmente na primeira vez que o usuário loga no dia.
+- **Hierarquia Visual:** Notificações de troféus agora possuem prioridade visual máxima (z-[300]) e foco central para maior impacto.
+- **Sincronização session-aware:** O HUD monitora o estado de sessão para garantir que medalhas já conquistadas no passado sejam celebradas ao entrar no jogo.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v8.0 (MEDALS & CLIMATE)
+Data: 06 de Maio de 2026
+
+## 🎖️ SISTEMA DE CONQUISTAS:
+- **Galeria de Medalhas:** Nova aba no perfil para visualizar progresso e medalhas desbloqueadas.
+- **Conquistas Iniciais:**
+  - `ASTEROIDE_HUNTER`: 500 inimigos destruídos.
+  - `SOLAR_SURVIVOR`: Sobrevivência perfeita a tempestades solares.
+  - `BOSS_SLAYER`: Vitória contra o Boss de Elite.
+  - `SPACE_RICH`: Acúmulo de 1 milhão de moedas.
+- **Feedbacks Visuais:** Alertas dinâmicos no HUD ao conquistar medalhas durante a partida.
+
+## 🌪️ EVENTOS CLIMÁTICOS & ADMIN:
+- **Painel de Controle:** Admin agora pode disparar eventos para todos os jogadores simultaneamente.
+- **Alerta de Emergência:** UI de aviso aprimorada com z-index corrigido e desaparecimento automático em 5s.
+
+---
+
 # 🎖️ INVASÃO ESTELAR - v7.1 (FINAL DATA SYNC)
 - Perfil user.n14p5g sincronizado com saldo de 4.1M e recorde de 19.099 pontos.
 - Inventário 100% restaurado e GOD MODE ativado para o ID user.n14p5g.

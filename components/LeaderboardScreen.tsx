@@ -9,7 +9,8 @@ import { collection, query, orderBy, limit, getDocs } from "firebase/firestore";
 import { db, auth } from "@/lib/firebase";
 import { assertAuth } from "@/lib/firestore-debug";
 
-export default function LeaderboardScreen() {
+export default function LeaderboardScreen({ onClose }: { onClose?: () => void }) {
+  console.log("🏆 LeaderboardScreen MONTADO");
   const { setScreen, user, isAuthReady } = useGameStore();
   const [leaders, setLeaders] = useState<{ name: string; score: number; avatar?: string }[]>([]);
   const [loading, setLoading] = useState(true);
@@ -44,22 +45,28 @@ export default function LeaderboardScreen() {
     return !str?.startsWith('data:image') && !str?.startsWith('http');
   };
 
-  return (
-    <div className="w-full h-full flex flex-col p-6 pt-24 overflow-y-auto pb-10">
-      <div className="flex items-center justify-between mb-8">
-        <button
-          onClick={() => setScreen("menu")}
-          className="w-12 h-12 glass rounded-full flex items-center justify-center text-white relative z-[150] pointer-events-auto"
-        >
-          <X className="w-6 h-6" />
-        </button>
-        <h2 className="text-3xl font-black uppercase tracking-[0.2em] text-transparent bg-clip-text bg-gradient-to-r from-[#ffd966] to-[#ffaa33] flex items-center gap-3">
-          <Trophy className="w-8 h-8 text-[#ffd966]" />
-          Ranking
-        </h2>
-      </div>
+  const handleClose = () => {
+    if (onClose) onClose();
+    else setScreen("menu");
+  };
 
-      <div className="glass-panel p-6 rounded-[2rem] flex flex-col min-h-[50vh]">
+  return (
+    <div className="fixed inset-0 z-[10050] bg-black/95 backdrop-blur-3xl flex items-center justify-center p-6 sm:p-10 pointer-events-auto">
+      <div className="w-full max-w-2xl h-full flex flex-col pt-10">
+        <div className="flex items-center justify-between mb-8">
+          <button
+            onClick={handleClose}
+            className="w-14 h-14 glass rounded-3xl flex items-center justify-center text-white relative z-[10010] border border-white/20 hover:bg-white/10 transition-all"
+          >
+            <X className="w-7 h-7" />
+          </button>
+          <h2 className="text-4xl font-black uppercase tracking-[0.3em] text-transparent bg-clip-text bg-gradient-to-r from-[#ffd966] via-[#ffaa33] to-[#ffd966] flex items-center gap-4 drop-shadow-[0_0_20px_rgba(255,170,51,0.3)] font-orbitron">
+            <Trophy className="w-10 h-10 text-[#ffd966]" />
+            Ranking
+          </h2>
+        </div>
+
+        <div className="flex-1 glass-panel p-8 rounded-[2.5rem] flex flex-col min-h-[50vh] overflow-y-auto custom-scrollbar border border-white/10 shadow-[0_0_100px_rgba(0,0,0,0.5)]">
         {loading ? (
           <div className="flex-1 flex items-center justify-center">
             <div className="w-8 h-8 border-4 border-t-[#ffd966] border-[#0e1a26] rounded-full animate-spin" />
@@ -107,5 +114,6 @@ export default function LeaderboardScreen() {
         )}
       </div>
     </div>
+  </div>
   );
 }

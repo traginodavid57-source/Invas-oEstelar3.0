@@ -5,6 +5,8 @@ import { useGameStore } from "@/lib/store";
 import Button from "@/components/ui/Button";
 import ShipPreview from "@/components/ui/ShipPreview";
 import { SKINS_CONFIG, getDynamicPrice, SkinConfig } from "@/lib/skins";
+import { DRONES_CONFIG, DroneConfig } from "@/lib/drones";
+import { SHIPS_CONFIG, ShipConfig as GameShipConfig } from "@/lib/ships";
 import { motion, AnimatePresence } from "motion/react";
 import {
   ShoppingCart,
@@ -20,7 +22,9 @@ import {
   Trophy,
   FastForward,
   Sword,
+  Bot,
   Target,
+  Rocket
 } from "lucide-react";
 
 const WEAPONS = [
@@ -99,9 +103,36 @@ const UPGRADES = [
   },
 ] as const;
 
+const CONSUMABLES = [
+  {
+    id: "escudo_manual",
+    name: "Carga de Escudo",
+    desc: "Ativa um escudo protetor por 5 segundos. Tecla [1]",
+    icon: Shield,
+    cost: 5000,
+    color: "text-blue-400"
+  },
+  {
+    id: "bomba_limpeza",
+    name: "Carga de Bomba",
+    desc: "Limpa todos os meteoros da tela instantaneamente. Tecla [2]",
+    icon: Target,
+    cost: 7000,
+    color: "text-red-400"
+  },
+  {
+    id: "super_tiro",
+    name: "Carga de Super Tiro",
+    desc: "Triplica sua cadência e dano por 8 segundos. Tecla [3]",
+    icon: Zap,
+    cost: 10000,
+    color: "text-yellow-400"
+  }
+] as const;
+
 export default function ShopScreen() {
-  const { setScreen, profile, updateProfile, purchaseUpgrade, purchaseSkin, purchaseWeapon } = useGameStore();
-  const [activeTab, setActiveTab] = useState<"upgrades" | "skins" | "mastery" | "weapons">("upgrades");
+  const { setScreen, profile, updateProfile, purchaseUpgrade, purchaseSkin, purchaseWeapon, purchaseDrone, equipDrone, purchaseInventoryItem, purchaseShip, equipShip } = useGameStore();
+  const [activeTab, setActiveTab] = useState<"upgrades" | "skins" | "mastery" | "weapons" | "drones" | "consumables" | "garage">("garage");
 
   // Note: Mastery unlock logic is now handled centrally in saveMatchResults (store.ts)
   // to avoid state overwrite race conditions.
@@ -111,11 +142,24 @@ export default function ShopScreen() {
 
   const handleBuyUpgrade = async (id: keyof typeof profile.upgrades, basePrice: number) => {
     const currentLevel = profile.upgrades[id] || 1;
-    // Progressão suave: custo total lvl 15 ~ 70-80k
     const cost = Math.floor(basePrice * Math.pow(1.55, currentLevel - 1));
 
     if (profile.coins >= cost && currentLevel < 15) {
-      await purchaseUpgrade(id, cost);
+      try {
+        await purchaseUpgrade(id, cost);
+      } catch (error) {
+        console.error("Falha ao comprar melhoria:", error);
+      }
+    }
+  };
+
+  const handleBuyConsumable = async (id: keyof PlayerProfile['inventory'], cost: number) => {
+    if (profile.coins >= cost) {
+      try {
+        await purchaseInventoryItem(id, cost);
+      } catch (error) {
+        console.error("Falha ao comprar consumível:", error);
+      }
     }
   };
 
@@ -123,25 +167,84 @@ export default function ShopScreen() {
     const cost = getDynamicPrice(skin);
     
     if (profile.coins >= cost && !profile.unlockedSkins.includes(skin.id)) {
-      await purchaseSkin(skin.id, cost);
+      try {
+        await purchaseSkin(skin.id, cost);
+      } catch (error) {
+        console.error("Falha ao comprar skin:", error);
+      }
     }
   };
 
   const handleEquipSkin = async (skinId: string) => {
     if (profile.unlockedSkins.includes(skinId)) {
-      await updateProfile({ equippedSkin: skinId });
+      try {
+        await updateProfile({ equippedSkin: skinId });
+      } catch (error) {
+        console.error("Falha ao equipar skin:", error);
+      }
     }
   };
 
   const handleEquipWeapon = async (weaponId: string) => {
     if (profile.unlockedWeapons.includes(weaponId)) {
-      await updateProfile({ equippedWeapon: weaponId });
+      try {
+        await updateProfile({ equippedWeapon: weaponId });
+      } catch (error) {
+        console.error("Falha ao equipar arma:", error);
+      }
     }
   };
 
   const handleBuyWeapon = async (weaponId: string, cost: number) => {
     if (profile.coins >= cost && !profile.unlockedWeapons.includes(weaponId)) {
-      await purchaseWeapon(weaponId, cost);
+      try {
+        await purchaseWeapon(weaponId, cost);
+      } catch (error) {
+        console.error("Falha ao comprar arma:", error);
+      }
+    }
+  };
+
+  const handleBuyDrone = async (droneId: string, cost: number) => {
+    if (profile.coins >= cost && !(profile.unlockedDrones || []).includes(droneId)) {
+      try {
+        await purchaseDrone(droneId, cost);
+      } catch (error) {
+        console.error("Falha ao comprar drone:", error);
+      }
+    }
+  };
+
+  const handleEquipDrone = async (droneId: string | null) => {
+    try {
+      // If already equipped, unequip
+      if (profile.equippedDrone === droneId) {
+        await equipDrone(null);
+      } else if (!droneId || (profile.unlockedDrones || []).includes(droneId)) {
+        await equipDrone(droneId);
+      }
+    } catch (error) {
+      console.error("Falha ao equipar drone:", error);
+    }
+  };
+
+  const handleBuyShip = async (shipId: string, cost: number) => {
+    if (profile.coins >= cost && !(profile.unlockedShips || []).includes(shipId)) {
+      try {
+        await purchaseShip(shipId, cost);
+      } catch (error) {
+        console.error("Falha ao comprar nave:", error);
+      }
+    }
+  };
+
+  const handleEquipShip = async (shipId: string) => {
+    try {
+      if ((profile.unlockedShips || []).includes(shipId)) {
+        await equipShip(shipId);
+      }
+    } catch (error) {
+      console.error("Falha ao equipar nave:", error);
     }
   };
 
@@ -229,7 +332,7 @@ export default function ShopScreen() {
                 {canAfford ? (
                   <>Desbloquear por <Coins className="w-4 h-4 ml-1" /> {cost}</>
                 ) : (
-                  <>Faltam {cost - profile.coins} <Coins className="w-4 h-4 text-yellow-500 ml-1" /></>
+                  <>Faltam {cost - (profile.coins || 0)} <Coins className="w-4 h-4 text-yellow-500 ml-1" /></>
                 )}
               </Button>
             )
@@ -256,6 +359,12 @@ export default function ShopScreen() {
 
       <div className="flex gap-2 p-1 bg-black/40 rounded-2xl mb-4 shrink-0 overflow-x-auto custom-scrollbar">
         <button 
+          className={`px-4 py-3 text-xs md:text-sm font-bold tracking-widest uppercase transition-all rounded-xl whitespace-nowrap ${activeTab === 'garage' ? 'bg-gradient-to-r from-cyan-400 to-blue-600 text-white shadow-[0_0_15px_rgba(34,211,238,0.4)]' : 'text-white/50 hover:bg-white/5'}`}
+          onClick={() => setActiveTab("garage")}
+        >
+          Garagem
+        </button>
+        <button 
           className={`px-4 py-3 text-xs md:text-sm font-bold tracking-widest uppercase transition-all rounded-xl whitespace-nowrap ${activeTab === 'upgrades' ? 'bg-gradient-to-r from-[#00d2ff] to-[#0077be] text-white shadow-[0_0_15px_rgba(0,210,255,0.4)]' : 'text-white/50 hover:bg-white/5'}`}
           onClick={() => setActiveTab("upgrades")}
         >
@@ -274,6 +383,18 @@ export default function ShopScreen() {
           Armas
         </button>
         <button 
+          className={`px-4 py-3 text-xs md:text-sm font-bold tracking-widest uppercase transition-all rounded-xl whitespace-nowrap ${activeTab === 'drones' ? 'bg-gradient-to-r from-indigo-500 to-purple-600 text-white shadow-[0_0_15px_rgba(99,102,241,0.4)]' : 'text-white/50 hover:bg-white/5'}`}
+          onClick={() => setActiveTab("drones")}
+        >
+          Drones
+        </button>
+        <button 
+          className={`px-4 py-3 text-xs md:text-sm font-bold tracking-widest uppercase transition-all rounded-xl whitespace-nowrap ${activeTab === 'consumables' ? 'bg-gradient-to-r from-orange-400 to-red-600 text-white shadow-[0_0_15px_rgba(251,146,60,0.4)]' : 'text-white/50 hover:bg-white/5'}`}
+          onClick={() => setActiveTab("consumables")}
+        >
+          Consumíveis
+        </button>
+        <button 
           className={`px-4 py-3 text-xs md:text-sm font-bold tracking-widest uppercase transition-all rounded-xl whitespace-nowrap flex items-center gap-2 ${activeTab === 'mastery' ? 'bg-gradient-to-r from-[#facc15] to-[#ca8a04] text-white shadow-[0_0_15px_rgba(250,204,21,0.4)]' : 'text-white/50 hover:bg-white/5'}`}
           onClick={() => setActiveTab("mastery")}
         >
@@ -288,17 +409,98 @@ export default function ShopScreen() {
         <div className="flex items-center gap-4">
           <span className="text-xl font-black text-yellow-400 drop-shadow-[0_0_10px_rgba(255,215,0,0.6)] flex items-center gap-2">
             <Coins className="w-5 h-5" />
-            {profile.coins}
+            {Number(profile.coins || 0)}
           </span>
           <span className="text-xl font-black text-[#00d2ff] drop-shadow-[0_0_10px_rgba(0,210,255,0.6)] flex items-center gap-2">
             <Trophy className="w-5 h-5" />
-            {profile.highScore}
+            {Number(profile.highScore || 0)}
           </span>
         </div>
       </div>
 
       <div className="flex-1 overflow-y-auto pb-10 pr-2 custom-scrollbar">
         <AnimatePresence mode="wait">
+          {activeTab === "garage" && (
+            <motion.div key="garage" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} className="flex flex-col gap-4">
+              {SHIPS_CONFIG.map((ship) => {
+                const isOwned = (profile.unlockedShips || []).includes(ship.id);
+                const isEquipped = profile.equippedShip === ship.id;
+                const canAfford = profile.coins >= ship.cost;
+
+                return (
+                  <div key={ship.id} className={`flex flex-col p-5 rounded-[1.8rem] bg-gradient-to-br from-white/5 to-white/5 border border-white/10 shadow-lg relative overflow-hidden ${isEquipped ? "ring-2 ring-cyan-400/50" : ""}`}>
+                    {/* Ship Identity */}
+                    <div className="flex gap-4 items-center mb-4 relative z-10">
+                      <div className="w-20 h-20 bg-black/60 rounded-2xl border border-white/10 flex items-center justify-center p-2 relative">
+                        <div className="absolute inset-0 bg-gradient-to-t from-cyan-500/10 to-transparent opacity-50" />
+                        {/* Placeholder ship representation or real preview if possible */}
+                        <Rocket className={`w-10 h-10 ${isOwned ? "text-white" : "text-white/20"}`} style={{ color: ship.trailColor }} />
+                      </div>
+                      <div className="flex-1">
+                        <h4 className="text-lg font-black text-white tracking-widest uppercase">{ship.name}</h4>
+                        <p className="text-[10px] text-white/50 leading-tight pr-4">{ship.description}</p>
+                      </div>
+                      {isEquipped && (
+                        <div className="bg-cyan-500/20 text-cyan-400 text-[10px] font-black px-3 py-1 rounded-full border border-cyan-400/30 tracking-widest">
+                          EQUIPADO
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Status Bars */}
+                    <div className="grid grid-cols-1 gap-2 mb-6">
+                      {[
+                        { label: "Velocidade", value: ship.stats.speed, color: "bg-cyan-400" },
+                        { label: "Ataque", value: ship.stats.attack, color: "bg-red-500" },
+                        { label: "Defesa", value: ship.stats.defense, color: "bg-emerald-400" },
+                      ].map((stat) => (
+                        <div key={stat.label} className="flex flex-col gap-1">
+                          <div className="flex justify-between items-center px-1">
+                            <span className="text-[9px] uppercase font-bold text-white/40 tracking-widest">{stat.label}</span>
+                            <span className="text-[10px] font-black text-white/70">{stat.value}/10</span>
+                          </div>
+                          <div className="h-1.5 w-full bg-black/40 rounded-full overflow-hidden border border-white/5">
+                            <motion.div 
+                               initial={{ width: 0 }}
+                               animate={{ width: `${(stat.value / 10) * 100}%` }}
+                               transition={{ duration: 1, ease: "easeOut" }}
+                               className={`h-full ${stat.color} shadow-[0_0_8px_rgba(255,255,255,0.2)]`}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Action Button */}
+                    {isOwned ? (
+                      <Button
+                        variant={isEquipped ? "secondary" : "primary"}
+                        className="w-full py-3 font-black tracking-widest text-xs"
+                        onClick={() => handleEquipShip(ship.id)}
+                        disabled={isEquipped}
+                      >
+                        {isEquipped ? "PRONTO PARA O VOO" : "EQUIPAR NAVE"}
+                      </Button>
+                    ) : (
+                      <Button
+                        variant={canAfford ? "primary" : "secondary"}
+                        className="w-full py-3 font-black tracking-widest text-xs flex items-center justify-center gap-3"
+                        disabled={!canAfford}
+                        onClick={() => handleBuyShip(ship.id, ship.cost)}
+                      >
+                        {canAfford ? (
+                          <>ADQUIRIR POR <Coins className="w-5 h-5" /> {ship.cost.toLocaleString()}</>
+                        ) : (
+                          <>FALTAM { (ship.cost - profile.coins).toLocaleString() } <Coins className="w-4 h-4 text-yellow-500" /></>
+                        )}
+                      </Button>
+                    )}
+                  </div>
+                );
+              })}
+            </motion.div>
+          )}
+
           {activeTab === "upgrades" && (
             <motion.div key="upgrades" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} className="flex flex-col gap-4">
               {UPGRADES.map((upg) => {
@@ -401,13 +603,108 @@ export default function ShopScreen() {
                              {canAfford ? (
                                 <>COMPRAR POR <Coins className="w-4 h-4 ml-2" /> {w.cost}</>
                              ) : (
-                                <>FALTAM {w.cost - profile.coins} <Coins className="w-4 h-4 text-yellow-500 ml-2" /></>
+                                <>FALTAM {w.cost - (profile.coins || 0)} <Coins className="w-4 h-4 text-yellow-500 ml-2" /></>
                              )}
                           </Button>
                        )}
                     </div>
                  );
               })}
+            </motion.div>
+          )}
+
+          {activeTab === "drones" && (
+            <motion.div key="drones" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} className="flex flex-col gap-4">
+              {DRONES_CONFIG.map(drone => {
+                 const isOwned = (profile.unlockedDrones || []).includes(drone.id);
+                 const isEquipped = profile.equippedDrone === drone.id;
+                 const canAfford = profile.coins >= drone.cost;
+
+                 return (
+                    <div key={drone.id} className="flex flex-col p-4 rounded-[1.5rem] bg-gradient-to-br from-white/5 to-white/5 border border-white/10 shadow-lg relative overflow-hidden">
+                       <div className="absolute top-0 right-0 w-24 h-24 rounded-full blur-[40px] opacity-20 pointer-events-none" style={{ backgroundColor: drone.color }} />
+                       <div className="flex justify-between items-start mb-3">
+                          <div className="flex items-center gap-3">
+                             <div className="w-12 h-12 rounded-2xl flex items-center justify-center bg-black/40 border border-white/10" style={{ color: drone.color }}>
+                                <Bot className="w-6 h-6" />
+                             </div>
+                             <div>
+                                <h4 className="font-bold text-white uppercase text-sm tracking-wider">{drone.name}</h4>
+                                <p className="text-[10px] text-[#9aaec2] leading-tight mt-0.5">{drone.description}</p>
+                             </div>
+                          </div>
+                       </div>
+                       
+                       {isOwned ? (
+                          <Button
+                             variant={isEquipped ? "secondary" : "primary"}
+                             className="py-2.5 text-sm"
+                             onClick={() => handleEquipDrone(drone.id)}
+                          >
+                             {isEquipped ? "DESEQUIPAR" : "EQUIPAR"}
+                          </Button>
+                       ) : (
+                          <Button
+                             variant={canAfford ? "primary" : "secondary"}
+                             className="py-2.5 text-sm"
+                             disabled={!canAfford}
+                             onClick={() => handleBuyDrone(drone.id, drone.cost)}
+                          >
+                             {canAfford ? (
+                                <>COMPRAR POR <Coins className="w-4 h-4 ml-2" /> {drone.cost}</>
+                             ) : (
+                                <>FALTAM {drone.cost - (profile.coins || 0)} <Coins className="w-4 h-4 text-yellow-500 ml-2" /></>
+                             )}
+                          </Button>
+                       )}
+                    </div>
+                 );
+              })}
+            </motion.div>
+          )}
+
+          {activeTab === "consumables" && (
+            <motion.div key="consumables" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} className="flex flex-col gap-4">
+               {CONSUMABLES.map(item => {
+                  const qty = (profile.inventory as any)?.[item.id] || 0;
+                  const canAfford = profile.coins >= item.cost;
+
+                  return (
+                     <div key={item.id} className="flex flex-col p-4 rounded-[1.5rem] bg-gradient-to-br from-white/5 to-white/5 border border-white/10 shadow-lg relative overflow-hidden">
+                        <div className="absolute top-0 right-0 w-24 h-24 rounded-full blur-[40px] opacity-10 pointer-events-none bg-orange-400" />
+                        <div className="flex justify-between items-start mb-3">
+                           <div className="flex items-center gap-3">
+                              <div className={`w-12 h-12 rounded-2xl flex items-center justify-center bg-black/40 border border-white/10 ${item.color}`}>
+                                 <item.icon className="w-6 h-6" />
+                              </div>
+                              <div className="flex-1">
+                                 <div className="flex items-center justify-between">
+                                    <h4 className="font-bold text-white uppercase text-sm tracking-wider">{item.name}</h4>
+                                    <div className="bg-black/60 px-2 py-0.5 rounded-lg border border-white/10">
+                                       <span className="text-[10px] text-white/40 uppercase font-bold mr-1">Possui:</span>
+                                       <span className="text-xs font-black text-[#00ffaa]">{qty}</span>
+                                    </div>
+                                 </div>
+                                 <p className="text-[10px] text-[#9aaec2] leading-tight mt-0.5">{item.desc}</p>
+                              </div>
+                           </div>
+                        </div>
+                        
+                        <Button
+                           variant={canAfford ? "primary" : "secondary"}
+                           className="py-2.5 text-sm"
+                           disabled={!canAfford}
+                           onClick={() => handleBuyConsumable(item.id as any, item.cost)}
+                        >
+                           {canAfford ? (
+                              <>COMPRAR 1 POR <Coins className="w-4 h-4 ml-2" /> {item.cost}</>
+                           ) : (
+                              <>FALTAM {item.cost - (profile.coins || 0)} <Coins className="w-4 h-4 text-yellow-500 ml-2" /></>
+                           )}
+                        </Button>
+                     </div>
+                  );
+               })}
             </motion.div>
           )}
 

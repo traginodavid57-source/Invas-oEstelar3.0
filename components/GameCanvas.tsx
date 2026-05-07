@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useGameStore } from "@/lib/store";
+import { audio } from "@/lib/audio";
 import { SKINS_CONFIG } from "@/lib/skins";
+import { SHIPS_CONFIG } from "@/lib/ships";
 import { db, auth } from "@/lib/firebase";
 import { assertAuth } from "@/lib/firestore-debug";
 import { doc, onSnapshot, updateDoc, increment, serverTimestamp } from "firebase/firestore";
@@ -16,6 +18,101 @@ interface Card {
   desc: string;
 }
 
+interface Meteor {
+  id?: string;
+  x: number;
+  y: number;
+  largura: number;
+  altura: number;
+  cor: string;
+  rotacao: number;
+  velocidadeY: number;
+  velocidadeX: number;
+  velocidadeRotacao: number;
+  vida: number;
+  isCrystal: boolean;
+}
+
+interface Shot {
+  x: number;
+  y: number;
+  largura: number;
+  altura: number;
+  velocidade: number;
+  vx: number;
+  cor: string;
+  dano: number;
+  isPlasma?: boolean;
+}
+
+interface Alien {
+  x: number;
+  y: number;
+  largura: number;
+  altura: number;
+  vx: number;
+  vy: number;
+  hp: number;
+  lastShot: number;
+}
+
+interface PowerUp {
+  x: number;
+  y: number;
+  largura: number;
+  altura: number;
+  velocidadeY: number;
+  tipo: string;
+  simbolo: string;
+  cor: string;
+  nome: string;
+  angulo: number;
+  pulso: number;
+}
+
+interface Boss {
+  x: number;
+  y: number;
+  largura: number;
+  altura: number;
+  hp: number;
+  maxHp: number;
+  direcao: number;
+  velocidade: number;
+  lastShot: number;
+  isDead: boolean;
+  active?: boolean;
+}
+
+interface FloatingText {
+  x: number;
+  y: number;
+  texto: string;
+  cor: string;
+  vida: number;
+}
+
+interface Star {
+  x: number;
+  y: number;
+  tamanho: number;
+  velocidade: number;
+  brilho?: number;
+}
+
+interface IParticula {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  tamanho: number;
+  cor: string;
+  vida: number;
+  decay: number;
+  atualizar(): void;
+  desenhar(): void;
+}
+
 interface GameState {
   pontuacao: number;
   moedasColetadas: number;
@@ -23,16 +120,19 @@ interface GameState {
   vidas: number;
   rodando: boolean;
   contadorFrames: number;
+  damageTakenInMatch: number;
+  solarStormActiveInMatch: boolean;
   escudoAtivo: boolean;
   framesEscudo: number;
   MAX_FRAMES_ESCUDO: number;
-  estrelasFundo: any[];
-  tiros: any[];
+  estrelasFundo: Star[];
+  tiros: Shot[];
   partnerBullets: any[];
-  meteoros: any[];
-  aliens: any[];
-  powerups: any[];
-  particulas: any[];
+  meteoros: Meteor[];
+  aliens: Alien[];
+  powerups: PowerUp[];
+  particulas: IParticula[];
+  particulasClima: IParticula[];
   velocidadeInimigoBase: number;
   intervaloTiro: number;
   chanceSpawnInimigo: number;
@@ -41,33 +141,124 @@ interface GameState {
   lastPointTime: number;
   pontosAcumuladosTempo: number;
   gameMode: string;
-  boss: any;
+  boss: Boss | null;
   bossTimer: number;
   bossSpawned: boolean;
-  bossTiros: any[];
+  bossTiros: Shot[];
   canShoot: boolean;
   extremeTimer: number;
-  resurrectionItem: any;
+  resurrectionItem: { x: number, y: number, largura: number, altura: number } | null;
   equipedWeapon: string;
   nextRoulette: number;
   baseHp: number;
   baseMaxHp: number;
-  floatingTexts: any[];
+  floatingTexts: FloatingText[];
   lastTimeBonusFrames: number;
   pvpSpawnQueue: number;
   partnerPos: any;
   lastBossSpawnScore: number;
   isBossActiveLocal: boolean;
+  bossType: number;
+  lastDroneSpawnHp: number;
+  currentSector: number;
+  drone: {
+    x: number;
+    y: number;
+    targetX: number;
+    targetY: number;
+    lastShot: number;
+    shieldActive: boolean;
+    shieldCooldown: number;
+    shieldOnCooldown: boolean;
+    type: string | null;
+  };
+  weatherEventTimer: number;
+  weatherEventDuration: number;
+  activePopups: { 
+    id: string; 
+    userId: string; 
+    text: string; 
+    type: "text" | "emote"; 
+    x: number; 
+    y: number; 
+    vida: number; 
+    userName: string;
+  }[];
+  lastItemUseTime: number;
 }
 
 export default function GameCanvas({ active }: { active: boolean }) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { 
     profile, setCurrentStats, setScreen, gameMode, setBossStats, 
     phase, setPhase, setGameStatus, activeCards, addCard, multiplayer, setMultiplayer, 
     setGameTimer, isHost, user, isAuthReady,
-    bossLevel, cycleScore, baseSpeed, isBossActive, BOSS_INTERVAL, nextBossScore, resetCycle, incrementCycleScore, setBossActive, fullResetDifficulty
+    bossLevel, cycleScore, baseSpeed, isBossActive, BOSS_INTERVAL, nextBossScore, resetCycle, incrementCycleScore, setBossActive, fullResetDifficulty,
+    globalChat
   } = useGameStore();
+
+  const [lastProcessedMsg, setLastProcessedMsg] = useState<string | null>(null);
+
+  // Monitor Global Chat for in-game popups
+  useEffect(() => {
+    const s = gameState.current;
+    if (!s || !active || globalChat.length === 0) return;
+
+    const latest = globalChat[globalChat.length - 1];
+    if (latest.id === lastProcessedMsg) return;
+
+    // Only process if it's very recent (within 4 seconds)
+    if (Date.now() - latest.timestamp > 4000) {
+       setLastProcessedMsg(latest.id);
+       return;
+    }
+
+    // Determine position
+    let x = window.innerWidth / 2;
+    let y = window.innerHeight / 2;
+    
+    // Check if it's me
+    const isMe = latest.userId === user?.uid;
+    const isPartner = multiplayer.partner?.id === latest.userId;
+
+    if (isMe) {
+       x = s.jogador.x + s.jogador.largura / 2;
+       y = s.jogador.y;
+    } else if (isPartner) {
+       x = s.partnerPos.targetX + 32; 
+       y = s.partnerPos.targetY;
+    } else {
+       // Regular global message, maybe show in center or skip
+       // For now, let's only show if it's me or partner to avoid cluttering canvas
+       // unless it's a small floating text somewhere.
+       // User requested: "aparecer em um balão temporário (3s) sobre a nave dele"
+       // So we need to know where "dele" is. If they are not in the room, we skip.
+       if (!isMe && !isPartner) {
+          setLastProcessedMsg(latest.id);
+          return;
+       }
+    }
+
+    s.activePopups.push({
+       id: latest.id,
+       userId: latest.userId,
+       userName: latest.userName,
+       text: latest.text,
+       type: latest.type,
+       x, 
+       y,
+       vida: 1.0
+    });
+
+    setLastProcessedMsg(latest.id);
+  }, [globalChat, active, user?.uid, multiplayer.partner?.id, lastProcessedMsg]);
+
+  const setLastItemEffect = useGameStore(s => s.setLastItemEffect);
 
   const [showVictoryModal, setShowVictoryModal] = useState(false);
   const [rewardCards, setRewardCards] = useState<Card[]>([]);
@@ -143,7 +334,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
 
             // If not host, sync enemies and boss from host
             if (!isHost && s && data.enemies) {
-               s.meteoros = data.enemies.map((e: any) => ({
+               s.meteoros = data.enemies.map((e: Meteor) => ({
                   ...e,
                   cor: e.cor || "#ff4444",
                   rotacao: e.rotacao || 0,
@@ -184,7 +375,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
          setScreen("menu");
       });
       return () => unsub();
-    }, [multiplayer.sessionId, profile.id, isHost]);
+    }, [multiplayer.sessionId, profile.id, isHost, setBossStats, setGameStatus, setMultiplayer, setScreen, isAuthReady, user]);
 
   // Update local pos to remote (Throttled)
   useEffect(() => {
@@ -209,13 +400,13 @@ export default function GameCanvas({ active }: { active: boolean }) {
              [`${pKey}.lives`]: s.vidas,
              [`${pKey}.isDead`]: s.vidas <= 0,
              [`${pKey}.equippedWeapon`]: s.equipedWeapon,
-             [`${pKey}.bullets`]: (s.tiros || []).slice(-10).map((t: any) => ({ x: t.x, y: t.y, cor: t.cor })),
+             [`${pKey}.bullets`]: (s.tiros || []).slice(-10).map((t: Shot) => ({ x: t.x, y: t.y, cor: t.cor })),
              updatedAt: serverTimestamp(),
              [isHost ? 'hostWeapon' : 'guestWeapon']: s.equipedWeapon
           };
 
           if (isHost) {
-             updates.enemies = (s.meteoros || []).map((m: any) => ({
+             updates.enemies = (s.meteoros || []).map((m: Meteor) => ({
                 id: m.id || Math.random().toString(36).substr(2, 9),
                 x: m.x,
                 y: m.y,
@@ -256,6 +447,35 @@ export default function GameCanvas({ active }: { active: boolean }) {
   // To keep track of states inside the hook without triggering re-renders
   const gameState = useRef<GameState | null>(null);
 
+  // CLIMATE NATURAL TIMER - v8.0 FIXED
+  useEffect(() => {
+    if (!active || screen !== "game") return;
+
+    const interval = setInterval(() => {
+      const state = useGameStore.getState();
+      const { gameMode, multiplayer, activeEvent } = state;
+      const isHost = !multiplayer.sessionId || multiplayer.isHost;
+
+      // Only trigger if no event is active and we are host/single
+      if (!activeEvent && (gameMode === "single" || isHost)) {
+        if (Math.random() < 0.4) { // 40% chance every 40s
+           const evs: ("solar_storm" | "gravity_anomaly")[] = ["solar_storm", "gravity_anomaly"];
+           const picked = evs[Math.floor(Math.random() * evs.length)];
+           state.setActiveEvent(picked);
+           if (multiplayer.sessionId) state.triggerGlobalEvent(picked);
+
+           // Duration of 10s
+           setTimeout(() => {
+             state.setActiveEvent(null);
+             if (multiplayer.sessionId) state.triggerGlobalEvent(null);
+           }, 10000);
+        }
+      }
+    }, 40000);
+
+    return () => clearInterval(interval);
+  }, [active, screen]);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -267,11 +487,27 @@ export default function GameCanvas({ active }: { active: boolean }) {
 
     // Apply upgrades v3.0
     const upg = profile.upgrades;
-    const maxLives = 2 + (upg.vidasExtras || 1);
-    const shieldFramesBase = 600 + ((upg.duracaoEscudo || 1) - 1) * 140;
+    
+    // Start Audio
+    if (active && !useGameStore.getState().isPaused && isAuthReady && profile?.settings) {
+      const currentSector = useGameStore.getState().currentSector || 1;
+      const sectorKey = currentSector === 2 ? "sector2" : "sector1";
+      if (audio && audio.playBGM) {
+        audio.playBGM(sectorKey as any);
+      }
+    } else if (!active && isAuthReady && profile?.settings) {
+      // Play menu music when canvas is mounted in background but game is not active (any non-game screen)
+      audio.playBGM("menu");
+    }
+
+    // SHIP MODEL CONFIG
+    const shipModel = SHIPS_CONFIG.find(sc => sc.id === profile.equippedShip) || SHIPS_CONFIG[0];
+    
+    const maxLives = 2 + (upg.vidasExtras || 1) + shipModel.bonusLives;
+    const shieldFramesBase = (600 + ((upg.duracaoEscudo || 1) - 1) * 140) * (shipModel.shieldDuration / 6); // Normalized by 6s base
     const coinMult = upg.multiplicador || 1;
     const shotSpeed = 11 + ((upg.velocidadeTiro || 1) - 1) * 1.2;
-    const fireRateBase = Math.max(4, 18 - (upg.cadenciaTiro || 1) * 1.1); 
+    const fireRateBase = Math.max(4, (18 - (upg.cadenciaTiro || 1) * 1.1) / shipModel.fireRateMult); 
 
     /* eslint-disable @typescript-eslint/no-explicit-any */
     const s: GameState = {
@@ -284,13 +520,14 @@ export default function GameCanvas({ active }: { active: boolean }) {
       escudoAtivo: false,
       framesEscudo: 0,
       MAX_FRAMES_ESCUDO: shieldFramesBase,
-      estrelasFundo: [] as any[],
-      tiros: [] as any[],
+      estrelasFundo: [] as Star[],
+      tiros: [] as Shot[],
       partnerBullets: [] as any[],
-      meteoros: [] as any[],
-      aliens: [] as any[],
-      powerups: [] as any[],
-      particulas: [] as any[],
+      meteoros: [] as Meteor[],
+      aliens: [] as Alien[],
+      powerups: [] as PowerUp[],
+      particulas: [] as IParticula[],
+      particulasClima: [] as IParticula[],
       velocidadeInimigoBase: 2.5,
       intervaloTiro: fireRateBase,
       chanceSpawnInimigo: 0.02,
@@ -304,23 +541,39 @@ export default function GameCanvas({ active }: { active: boolean }) {
       lastPointTime: 0,
       pontosAcumuladosTempo: 0,
       gameMode: gameMode,
-      boss: null as any,
+      boss: null as Boss | null,
       bossTimer: gameMode === "gold_rush" ? 45 : gameMode === "time_race" ? 15 : 30, // seconds
       bossSpawned: false,
-      bossTiros: [] as any[],
+      bossTiros: [] as Shot[],
       canShoot: gameMode !== "extreme" && gameMode !== "gold_rush",
       extremeTimer: 0,
-      resurrectionItem: null as any,
+      resurrectionItem: null as { x: number, y: number, largura: number, altura: number } | null,
       equipedWeapon: profile.equippedWeapon || "laser_basic",
       nextRoulette: 10,
       baseHp: 100,
       baseMaxHp: 100,
-      floatingTexts: [] as any[],
+      floatingTexts: [] as FloatingText[],
       lastTimeBonusFrames: 0,
       pvpSpawnQueue: 0,
       partnerPos: { x: window.innerWidth / 2, y: -100, targetX: window.innerWidth / 2, targetY: -100, weapon: "laser_basic" },
       lastBossSpawnScore: 0,
-      isBossActiveLocal: false
+      isBossActiveLocal: false,
+      currentSector: useGameStore.getState().currentSector,
+      drone: {
+        x: window.innerWidth / 2,
+        y: window.innerHeight - 150,
+        targetX: window.innerWidth / 2,
+        targetY: window.innerHeight - 150,
+        lastShot: 0,
+        shieldActive: profile.equippedDrone === "drone_shield",
+        shieldCooldown: 0,
+        shieldOnCooldown: false,
+        type: profile.equippedDrone || null
+      },
+      weatherEventTimer: 2400,
+      weatherEventDuration: 0,
+      activePopups: [],
+      lastItemUseTime: 0
     };
     gameState.current = s;
 
@@ -347,28 +600,132 @@ export default function GameCanvas({ active }: { active: boolean }) {
       }
     };
     const somBeep = (freq = 440, duracao = 0.1, volume = 0.2) => {
-      const isSoundEnabled = useGameStore.getState().profile.settings?.soundEnabled ?? true;
+      const state = useGameStore.getState();
+      const isSoundEnabled = state.profile?.settings?.soundEnabled ?? true;
       if (!isSoundEnabled) return;
       if (!audioCtx) return;
       if (audioCtx.state === "suspended") audioCtx.resume();
+      
+      const masterVolume = (state.profile?.settings?.masterVolume ?? 80) / 100;
+      const finalVolume = volume * 0.5 * masterVolume;
+
+      if (!isFinite(finalVolume) || !isFinite(duracao)) return;
+
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
       osc.frequency.value = freq;
       osc.type = "square";
-      gain.gain.value = volume * 0.5; // low volume
+      gain.gain.value = Math.max(0, Math.min(1, finalVolume));
       osc.connect(gain);
       gain.connect(audioCtx.destination);
       osc.start();
-      osc.stop(audioCtx.currentTime + duracao);
+      osc.stop(audioCtx.currentTime + Math.max(0, duracao));
     };
 
-    const resizeCanvas = () => {
+      const desenharPopups = () => {
+         if (!ctx) return;
+         for (let i = s.activePopups.length - 1; i >= 0; i--) {
+            const p = s.activePopups[i];
+            p.vida -= 0.005; // ~3.3 seconds at 60fps
+            p.y -= 0.5; // slow rise
+
+            if (p.vida <= 0) {
+               s.activePopups.splice(i, 1);
+               continue;
+            }
+
+            ctx.save();
+            ctx.globalAlpha = Math.min(1, p.vida * 2);
+            ctx.translate(p.x, p.y - 60);
+
+            if (p.type === "text") {
+               // Speech bubble
+               ctx.font = "bold 12px Orbitron, sans-serif";
+               const textWidth = ctx.measureText(p.text).width;
+               const padding = 12;
+               const bubbleW = textWidth + padding * 2;
+               const bubbleH = 30;
+
+               ctx.fillStyle = "rgba(0, 0, 0, 0.8)";
+               ctx.strokeStyle = "#00d2ff";
+               ctx.lineWidth = 1;
+               
+               // Draw bubble
+               ctx.beginPath();
+               ctx.roundRect(-bubbleW / 2, -bubbleH, bubbleW, bubbleH, 8);
+               ctx.fill();
+               ctx.stroke();
+
+               // Pointer
+               ctx.beginPath();
+               ctx.moveTo(-5, 0);
+               ctx.lineTo(5, 0);
+               ctx.lineTo(0, 5);
+               ctx.closePath();
+               ctx.fill();
+               ctx.stroke();
+
+               ctx.fillStyle = "#fff";
+               ctx.textAlign = "center";
+               ctx.fillText(p.text, 0, -11);
+            } else {
+               // Emote
+               ctx.font = "32px serif";
+               ctx.textAlign = "center";
+               ctx.shadowBlur = 10;
+               ctx.shadowColor = "#facc15";
+               ctx.fillText(p.text, 0, 0);
+            }
+
+            ctx.restore();
+         }
+      };
+
+      const resizeCanvas = () => {
       canvas.width = window.innerWidth;
       canvas.height = window.innerHeight;
       s.jogador.y = canvas.height - 150;
       manterNaveNaTela();
     };
     window.addEventListener("resize", resizeCanvas);
+
+    class ParticulaClima {
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      tamanho: number;
+      cor: string;
+      vida: number;
+      decay: number;
+      constructor(x: number, y: number, vx: number, vy: number, cor: string, tamanho: number) {
+        this.x = x;
+        this.y = y;
+        this.vx = vx;
+        this.vy = vy;
+        this.tamanho = tamanho;
+        this.cor = cor;
+        this.vida = 1.0;
+        this.decay = 0.01 + Math.random() * 0.02;
+      }
+      atualizar() {
+        this.x += this.vx;
+        this.y += this.vy;
+        this.vida -= this.decay;
+      }
+      desenhar() {
+        if (!ctx) return;
+        ctx.save();
+        ctx.globalAlpha = this.vida;
+        ctx.fillStyle = this.cor;
+        ctx.shadowBlur = 10;
+        ctx.shadowColor = this.cor;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.tamanho, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
 
     class Particula {
       x: number;
@@ -411,7 +768,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
     }
 
     const criarExplosao = (x: number, y: number, cor: string, quant = 18) => {
-      somBeep(120, 0.2, 0.3); // expl
+      audio.playSFX("explosion");
       for (let i = 0; i < quant; i++) s.particulas.push(new Particula(x, y, cor));
     };
 
@@ -475,6 +832,116 @@ export default function GameCanvas({ active }: { active: boolean }) {
         ctx.shadowBlur = 0;
     };
 
+    const desenharDrone = () => {
+      if (!ctx || !s.drone.type) return;
+
+      const p = s.jogador;
+      const drone = s.drone;
+      const isAttack = typeof drone.type === "string" && (drone.type === "drone_attack" || drone.type === "drone_alpha"); // Support both naming aliases
+      const isShield = typeof drone.type === "string" && drone.type === "drone_shield";
+      
+      if (!isAttack && !isShield) return;
+
+      // Smooth Follow (Lerp)
+      const followX = p.x + (isAttack ? -50 : 80);
+      const followY = p.y + 20;
+      
+      drone.targetX = followX;
+      drone.targetY = followY;
+      
+      drone.x += (drone.targetX - drone.x) * 0.1;
+      drone.y += (drone.targetY - drone.y) * 0.1;
+
+      // Drone visuals
+      ctx.save();
+      ctx.translate(drone.x, drone.y);
+      
+      // Floating motion
+      const floatY = Math.sin(s.contadorFrames * 0.1) * 5;
+      ctx.translate(0, floatY);
+
+      const color = isAttack ? "#ff3333" : "#00ffff";
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 15;
+      
+      // Drone Body
+      ctx.fillStyle = "#111"; // Cyber body
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      
+      ctx.beginPath();
+      ctx.roundRect(-15, -15, 30, 30, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      // Eye/Core
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(0, 0, 8, 0, Math.PI * 2);
+      ctx.fill();
+      
+      // Eye glow pulse
+      ctx.globalAlpha = 0.3 + Math.sin(s.contadorFrames * 0.15) * 0.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1.0;
+
+      // Decorators (Arms/Rails)
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(-15, 0); ctx.lineTo(-25, 10);
+      ctx.moveTo(15, 0); ctx.lineTo(25, 10);
+      ctx.stroke();
+      
+      ctx.restore();
+
+      // Mechanics: ATTACK (ALPHA)
+      if (isAttack) {
+         if (s.contadorFrames % 120 === 0 && s.meteoros.length > 0) { // Every 2s roughly at 60fps
+            // Origin centered on drone body
+            s.tiros.push({
+               x: drone.x - 3, // Centered (largura 6)
+               y: drone.y - 15, // Top of drone
+               largura: 6,
+               altura: 16,
+               velocidade: 12,
+               vx: 0, // Strictly vertical
+               cor: "#ff3333",
+               dano: 0.5 
+            });
+            audio.playSFX("shoot");
+         }
+      }
+
+      // Mechanics: SHIELD
+      if (isShield) {
+         if (drone.shieldActive && !drone.shieldOnCooldown) {
+            ctx.save();
+            ctx.translate(p.x + p.largura/2, p.y + p.altura/2);
+            ctx.strokeStyle = "#00ffff";
+            ctx.lineWidth = 2;
+            ctx.globalAlpha = 0.4 + Math.sin(s.contadorFrames * 0.1) * 0.2;
+            ctx.shadowColor = "#00ffff";
+            ctx.shadowBlur = 20;
+            
+            ctx.beginPath();
+            ctx.arc(0, 0, 70, 0, Math.PI * 2);
+            ctx.stroke();
+            
+            // Scanline effect
+            ctx.beginPath();
+            ctx.lineWidth = 1;
+            const scanY = (s.contadorFrames % 140) - 70;
+            ctx.moveTo(-60, scanY);
+            ctx.lineTo(60, scanY);
+            ctx.stroke();
+            
+            ctx.restore();
+         }
+      }
+    };
+
     const desenharNave = (x: number, y: number, w: number, h: number) => {
       if (!ctx) return;
       const skinConf = SKINS_CONFIG.find(sk => sk.id === profile.equippedSkin) || SKINS_CONFIG[0];
@@ -494,17 +961,20 @@ export default function GameCanvas({ active }: { active: boolean }) {
       g.addColorStop(0, mainColor);
       g.addColorStop(1, subColor);
 
+      const shipModel = SHIPS_CONFIG.find(sc => sc.id === profile.equippedShip) || SHIPS_CONFIG[0];
+      const trailColor = shipModel.trailColor;
+
       // Ship Trail
       if (s.contadorFrames % 3 === 0) {
         if (hasTrail || hasParticles) {
-          const particleColor = skinConf.colors.neon || mainColor;
+          const particleColor = hasTrail ? trailColor : (skinConf.colors.neon || mainColor);
           const pAmount = hasParticles ? 4 : 2;
           for (let i = 0; i < pAmount; i++) {
              s.particulas.push(new Particula(x + Math.random() * w, y + h, particleColor, 0.04, hasParticles ? 3 : 2));
           }
         } else {
           // default thruster
-          s.particulas.push(new Particula(x + w / 2, y + h, "#fff", 0.05, 2));
+          s.particulas.push(new Particula(x + w / 2, y + h, trailColor, 0.05, 2));
         }
       }
 
@@ -578,16 +1048,45 @@ export default function GameCanvas({ active }: { active: boolean }) {
       ctx.shadowColor = "transparent";
     };
 
+    const desenharVortex = () => {
+       const climate = useGameStore.getState().activeEvent;
+       if (climate !== "gravity_anomaly") return;
+       
+       const cx = canvas.width / 2;
+       const cy = canvas.height / 2;
+       const rot = s.contadorFrames * 0.05;
+       
+       ctx.save();
+       ctx.translate(cx, cy);
+       ctx.rotate(rot);
+       
+       for (let i = 0; i < 3; i++) {
+          ctx.rotate(Math.PI * 2 / 3);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 150 + i * 30, 60, 0, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(192, 132, 252, ${0.4 - i * 0.1})`;
+          ctx.lineWidth = 15;
+          ctx.stroke();
+       }
+       ctx.restore();
+    };
+
     const manterNaveNaTela = () => {
       s.jogador.x = Math.max(
         5,
         Math.min(s.jogador.x, canvas.width - s.jogador.largura - 5),
       );
+      s.jogador.y = Math.max(
+        50,
+        Math.min(s.jogador.y, canvas.height - s.jogador.altura - 20),
+      );
     };
 
     let isDragging = false;
     let startX = 0;
+    let startY = 0;
     let shipStartX = 0;
+    let shipStartY = 0;
 
     const getCanvasX = (clientX: number) => {
       const rect = canvas.getBoundingClientRect();
@@ -602,7 +1101,9 @@ export default function GameCanvas({ active }: { active: boolean }) {
       if (!s.rodando || state.isPaused) return;
       isDragging = true;
       startX = getCanvasX(e.touches[0].clientX);
+      startY = e.touches[0].clientY; // We don't need getCanvasY yet but good to have
       shipStartX = s.jogador.x;
+      shipStartY = s.jogador.y;
     };
 
     const handleTouchMove = (e: TouchEvent) => {
@@ -610,8 +1111,10 @@ export default function GameCanvas({ active }: { active: boolean }) {
       if (!s.rodando || state.isPaused || !isDragging) return;
       const currentX = getCanvasX(e.touches[0].clientX);
       const dx = currentX - startX;
+      const dy = e.touches[0].clientY - startY;
       const sensitivity = state.profile.settings?.mobileControlSensitivity || 1.0;
       s.jogador.x = shipStartX + (dx * sensitivity);
+      s.jogador.y = shipStartY + (dy * sensitivity);
       manterNaveNaTela();
     };
 
@@ -625,16 +1128,23 @@ export default function GameCanvas({ active }: { active: boolean }) {
       if (!s.rodando || state.isPaused) return;
       isDragging = true;
       startX = getCanvasX(e.clientX);
+      startY = e.clientY;
       shipStartX = s.jogador.x;
+      shipStartY = s.jogador.y;
     };
 
     const handleMouseMove = (e: MouseEvent) => {
       const state = useGameStore.getState();
       if (!s.rodando || state.isPaused || !isDragging) return;
+      const shipModel = SHIPS_CONFIG.find(sc => sc.id === profile.equippedShip) || SHIPS_CONFIG[0];
+      const speedMult = shipModel.speedMult;
+      
       const currentX = getCanvasX(e.clientX);
       const dx = currentX - startX;
-      const sensitivity = state.profile.settings?.mobileControlSensitivity || 1.0;
+      const dy = e.clientY - startY;
+      const sensitivity = (state.profile.settings?.mobileControlSensitivity || 1.0) * speedMult;
       s.jogador.x = shipStartX + (dx * sensitivity);
+      s.jogador.y = shipStartY + (dy * sensitivity);
       manterNaveNaTela();
     };
 
@@ -642,6 +1152,16 @@ export default function GameCanvas({ active }: { active: boolean }) {
       isDragging = false;
     };
 
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const state = useGameStore.getState();
+      if (!s.rodando || state.isPaused) return;
+
+      if (e.key === "1") state.requestItemUse("escudo_manual");
+      if (e.key === "2") state.requestItemUse("bomba_limpeza");
+      if (e.key === "3") state.requestItemUse("super_tiro");
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
     canvas.addEventListener("touchstart", handleTouchStart, { passive: true });
     canvas.addEventListener("touchmove", handleTouchMove, { passive: true });
     canvas.addEventListener("touchend", handleTouchEnd, { passive: true });
@@ -706,13 +1226,14 @@ export default function GameCanvas({ active }: { active: boolean }) {
     const criarMeteoro = () => {
       const t = Math.random() * 35 + 20;
       const isTimeCrystal = s.gameMode === "time_race" && Math.random() < 0.2;
+      const sectorSpeedMult = s.currentSector === 2 ? 1.2 : 1.0;
 
       s.meteoros.push({
         x: Math.random() * (canvas.width - t),
         y: -t,
         largura: t,
         altura: t,
-        velocidadeY: s.velocidadeInimigoBase + s.nivel * 0.5,
+        velocidadeY: (s.velocidadeInimigoBase + s.nivel * 0.5) * sectorSpeedMult,
         velocidadeX: (Math.random() - 0.5) * 0.8,
         cor: isTimeCrystal ? "#00ffff" : `hsl(${Math.random() * 20 + 340},70%,50%)`,
         rotacao: Math.random() * Math.PI * 2,
@@ -768,7 +1289,10 @@ export default function GameCanvas({ active }: { active: boolean }) {
 
     const atirar = () => {
       const weapon = s.equipedWeapon;
-      somBeep(800, 0.05, 0.2);
+      const shipModel = SHIPS_CONFIG.find(sc => sc.id === profile.equippedShip) || SHIPS_CONFIG[0];
+      const bulletColor = shipModel.bulletColor;
+      
+      audio.playSFX("shoot");
 
       // Use a slightly higher base damage for boss mode if needed, but let's stick to config-like values
       if (weapon === "laser_basic") {
@@ -779,7 +1303,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
           altura: 22,
           velocidade: shotSpeed,
           vx: 0,
-          cor: "#ffd700",
+          cor: bulletColor,
           dano: 2, // Increased from 1
         });
       } else if (weapon === "triple_shot") {
@@ -791,7 +1315,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
              altura: 18,
              velocidade: shotSpeed * 0.9,
              vx: i * 2,
-             cor: "#00ffaa",
+             cor: bulletColor,
              dano: 1.5, // Increased from 0.8
            });
         }
@@ -811,7 +1335,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
     };
 
     const criarTiroBoss = (x: number, y: number) => {
-      somBeep(400, 0.1, 0.2);
+      audio.playSFX("shoot");
       s.bossTiros.push({
         x,
         y,
@@ -837,20 +1361,23 @@ export default function GameCanvas({ active }: { active: boolean }) {
 
     const adicionarMoedas = (qtd: number) => {
       s.moedasColetadas += qtd * coinMult;
+      audio.playSFX("coin");
       setCurrentStats({ coins: s.moedasColetadas });
     };
 
     const adicionarPontos = (qtd: number) => {
-      s.pontuacao += qtd;
-      incrementCycleScore(qtd);
+      const sectorMult = s.currentSector === 2 ? 1.5 : 1.0;
+      const finalQtd = Math.round(qtd * sectorMult);
+      s.pontuacao += finalQtd;
+      incrementCycleScore(finalQtd);
       setCurrentStats({ score: s.pontuacao, level: s.nivel });
       
       // Traditional Level Up logic (optional, keeping it for non- BOSS modes or as extra flavor)
       // but the main speed now comes from cycleScore
-      let novoNivel = Math.floor(s.pontuacao / 200) + 1;
+      const novoNivel = Math.floor(s.pontuacao / 200) + 1;
       if (novoNivel > s.nivel) {
         s.nivel = novoNivel;
-        somBeep(1200, 0.4, 0.3); // Level up sound
+        audio.playSFX("achievement");
         criarExplosao(canvas.width / 2, canvas.height / 2, "#44ffaa");
       }
     };
@@ -877,11 +1404,13 @@ export default function GameCanvas({ active }: { active: boolean }) {
          ];
          setRewardCards(options.sort(() => 0.5 - Math.random()));
          setShowVictoryModal(true);
-         somBeep(1000, 1.0, 0.5);
+         audio.playSFX("achievement");
+         audio.playBGM("menu");
       } else {
          state.rodando = false;
          setGameStatus("gameover");
-         somBeep(150, 1.0, 0.4); // Game over
+         audio.playSFX("explosion"); // Game over
+         audio.playBGM("menu");
       }
       
       let finalCoins = state.moedasColetadas;
@@ -908,24 +1437,28 @@ export default function GameCanvas({ active }: { active: boolean }) {
         }
       });
 
-      // Saving match results using increment (v4.0 fix)
-      useGameStore.getState().setSessionUnlocks(newUnlocks);
-      useGameStore.getState().saveMatchResults({
-        coins: finalCoins,
-        score: state.pontuacao,
-        enemies: state.pontuacao > 0 ? Math.floor(state.pontuacao / 10) : 0,
-        newUnlocks: newUnlocks
-      });
+      // v8.0 ACHIEVEMENT CHECKS
+      const { profile: finalProfile, unlockAchievement } = useGameStore.getState();
+      if (finalProfile.coins >= 1000000) {
+        unlockAchievement('SPACE_RICH');
+      }
+      if (finalProfile.enemiesDestroyed >= 500) {
+        unlockAchievement('ASTEROIDE_HUNTER');
+      }
+      if (state.solarStormActiveInMatch && state.damageTakenInMatch === 0 && vitoria) {
+        unlockAchievement('SOLAR_SURVIVOR');
+      }
 
-      setBossStats(0, 0); // Clear boss stats on end
+      console.log(`Partida finalizada! +${finalCoins} moedas, ${state.pontuacao} pontos`);
       setBossActive(false); 
       if (!vitoria) setScreen("gameover");
     };
 
     const resetGameState = () => {
       fullResetDifficulty();
-      s.pontuacao = 0;
-      s.nivel = 1;
+      const { currentScore } = useGameStore.getState();
+      s.pontuacao = currentScore;
+      s.nivel = Math.floor(s.pontuacao / 200) + 1;
       s.rodando = true;
       s.moedasColetadas = 0;
       s.vidas = maxLives;
@@ -937,6 +1470,8 @@ export default function GameCanvas({ active }: { active: boolean }) {
       s.particulas = [];
       s.floatingTexts = [];
       s.contadorFrames = 0;
+      s.damageTakenInMatch = 0;
+      s.solarStormActiveInMatch = false;
       s.escudoAtivo = activeCards.includes('defesa');
       s.framesEscudo = s.escudoAtivo ? s.MAX_FRAMES_ESCUDO : 0;
       s.extremeTimer = 0;
@@ -947,7 +1482,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
       s.baseHp = 100;
       s.nextRoulette = 10;
       s.pvpSpawnQueue = 0;
-      setCurrentStats({ score: 0, coins: 0, level: 1 });
+      setCurrentStats({ score: s.pontuacao, coins: 0, level: s.nivel });
       setGameStatus("playing");
       s.velocidadeInimigoBase = 2.5 + (phase - 1) * 0.5;
       s.intervaloTiro = Math.round(fireRateBase * Math.pow(0.85, activeCards.filter(c => c === 'ataque').length));
@@ -955,12 +1490,20 @@ export default function GameCanvas({ active }: { active: boolean }) {
       s.jogador.x = canvas.width / 2 - 32;
       s.boss = null;
       s.isBossActiveLocal = false;
-      s.lastBossSpawnScore = 0;
+      s.bossType = 1;
+      s.lastDroneSpawnHp = 1.0;
+      s.lastBossSpawnScore = Math.floor(s.pontuacao / 10000) * 10000;
+      s.currentSector = useGameStore.getState().currentSector;
       s.bossTimer = gameMode === "gold_rush" ? 45 : gameMode === "time_race" ? 15 : 30; // seconds
       s.bossSpawned = false;
       s.bossTiros = [];
       setBossStats(0, 0);
       setBossActive(false);
+
+      s.drone.type = profile.equippedDrone || null;
+      s.drone.shieldActive = s.drone.type === "drone_shield";
+      s.drone.shieldCooldown = 0;
+      s.drone.lastShot = 0;
 
       s.estrelasFundo = [];
       for (let i = 0; i < 100; i++)
@@ -974,7 +1517,89 @@ export default function GameCanvas({ active }: { active: boolean }) {
     };
 
     const desenharCena = () => {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const climate = useGameStore.getState().activeEvent;
+      const p = s.jogador;
+
+      // WEATHER EVENTS PHYSICS (v8.0)
+      if (active && s.rodando && !useGameStore.getState().isPaused) {
+         if (climate === "solar_storm") {
+            s.solarStormActiveInMatch = true;
+            const windForce = 2.0; 
+            s.jogador.x += windForce;
+            if (isDragging) shipStartX += windForce;
+            
+            if (Math.random() < 0.3) {
+                const side = Math.random() > 0.5 ? -10 : canvas.width + 10;
+                const vx = side < 0 ? 15 + Math.random() * 10 : -(15 + Math.random() * 10);
+                s.particulasClima.push(new ParticulaClima(
+                   side,
+                   Math.random() * canvas.height,
+                   vx,
+                   (Math.random() - 0.5) * 4,
+                   "#ff6600",
+                   1 + Math.random() * 4
+                ));
+            }
+         } else if (climate === "gravity_anomaly") {
+            const centerX = canvas.width / 2;
+            const centerY = canvas.height / 2;
+            const dx = centerX - (p.x + p.largura/2);
+            const dy = centerY - (p.y + p.altura/2);
+            const dist = Math.sqrt(dx*dx + dy*dy);
+            
+            if (dist > 50) {
+               const strength = 0.5;
+               const fx = (dx / dist) * strength;
+               const fy = (dy / dist) * strength;
+               s.jogador.x += fx;
+               s.jogador.y += fy;
+               if (isDragging) {
+                  shipStartX += fx;
+                  shipStartY += fy;
+               }
+            }
+
+            if (Math.random() < 0.2) {
+               const angle = Math.random() * Math.PI * 2;
+               const ds = 400 + Math.random() * 200;
+                s.particulasClima.push(new ParticulaClima(
+                   centerX + Math.cos(angle) * ds,
+                   centerY + Math.sin(angle) * ds,
+                   -Math.cos(angle) * 8,
+                   -Math.sin(angle) * 8,
+                   "#c084fc",
+                   1 + Math.random() * 2
+                ));
+            }
+         }
+         manterNaveNaTela();
+      }
+
+      // Render Background based on Sector
+      if (s.currentSector === 2) {
+         // Nebula effect
+         const g = ctx.createRadialGradient(canvas.width/2, canvas.height/2, 0, canvas.width/2, canvas.height/2, canvas.width);
+         g.addColorStop(0, "#1a0b5e"); // Darker Purple
+         g.addColorStop(1, "#050510"); // Dark Space
+         ctx.fillStyle = g;
+         ctx.fillRect(0, 0, canvas.width, canvas.height);
+         
+         // Gas clouds
+         ctx.save();
+         ctx.globalAlpha = 0.1;
+         ctx.fillStyle = "#6d28d9";
+         for(let i=0; i<3; i++) {
+            ctx.beginPath();
+            ctx.arc(canvas.width * (0.2 + i*0.3), canvas.height * (0.3 + Math.sin(s.contadorFrames * 0.005 + i) * 0.2), 400, 0, Math.PI*2);
+            ctx.fill();
+         }
+         ctx.restore();
+      } else {
+         ctx.fillStyle = "#000";
+         ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+
+      desenharVortex();
 
       if (s.gameMode === "fleet_defense") {
          // Mother Ship Rendering
@@ -1046,7 +1671,15 @@ export default function GameCanvas({ active }: { active: boolean }) {
 
          ctx.restore();
       }
-      for (let e of s.estrelasFundo) {
+      for (let i = s.particulasClima.length - 1; i >= 0; i--) {
+        s.particulasClima[i].atualizar();
+        s.particulasClima[i].desenhar();
+        if (s.particulasClima[i].vida <= 0 || s.particulasClima[i].x < -200 || s.particulasClima[i].x > canvas.width + 200) {
+          s.particulasClima.splice(i, 1);
+        }
+      }
+
+      for (const e of s.estrelasFundo) {
         ctx.fillStyle = `rgba(255,255,255,${e.brilho})`;
         ctx.shadowColor = "#fff";
         ctx.shadowBlur = e.tamanho * 3;
@@ -1104,10 +1737,11 @@ export default function GameCanvas({ active }: { active: boolean }) {
         // Hexagon Shape
         ctx.beginPath();
         for (let i = 0; i < 6; i++) {
-          let a = i * 1.0472; // 2 * PI / 6
-          let x = Math.cos(a) * radius;
-          let y = Math.sin(a) * radius;
-          i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+          const a = i * 1.0472; // 2 * PI / 6
+          const x = Math.cos(a) * radius;
+          const y = Math.sin(a) * radius;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
         }
         ctx.closePath();
         ctx.stroke();
@@ -1115,10 +1749,11 @@ export default function GameCanvas({ active }: { active: boolean }) {
         // Inner Glow Layer
         ctx.beginPath();
         for (let i = 0; i < 6; i++) {
-          let a = i * 1.0472;
-          let x = Math.cos(a) * (radius - 4);
-          let y = Math.sin(a) * (radius - 4);
-          i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+          const a = i * 1.0472;
+          const x = Math.cos(a) * (radius - 4);
+          const y = Math.sin(a) * (radius - 4);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
         }
         ctx.closePath();
         ctx.fillStyle = shieldColor + "10";
@@ -1134,6 +1769,8 @@ export default function GameCanvas({ active }: { active: boolean }) {
         s.jogador.largura,
         s.jogador.altura,
       );
+      desenharDrone();
+      desenharPopups();
       ctx.globalAlpha = 1.0;
 
       for (let i = s.tiros.length - 1; i >= 0; i--) {
@@ -1171,21 +1808,37 @@ export default function GameCanvas({ active }: { active: boolean }) {
       }
       ctx.shadowBlur = 0;
 
+      // Process powerups collection and Magnetism
+      const shipModel = SHIPS_CONFIG.find(sc => sc.id === profile.equippedShip) || SHIPS_CONFIG[0];
+      const magnetismRadius = 150 * shipModel.magnetismMult;
+
       for (let i = s.powerups.length - 1; i >= 0; i--) {
         const p = s.powerups[i];
+        
+        // Magnetism logic
+        const dx = (s.jogador.x + s.jogador.largura / 2) - (p.x + p.largura / 2);
+        const dy = (s.jogador.y + s.jogador.altura / 2) - (p.y + p.altura / 2);
+        const dist = Math.sqrt(dx * dx + dy * dy);
+
+        if (dist < magnetismRadius) {
+          const force = 5 * (1 - dist / magnetismRadius) + 2;
+          p.x += (dx / dist) * force;
+          p.y += (dy / dist) * force;
+        }
+
         p.y += p.velocidadeY;
         if (detectarColisao(s.jogador, p)) {
           if (p.tipo === "vida") {
-            somBeep(1000, 0.1, 0.3); // pwr
+            audio.playSFX("item");
             s.vidas = Math.min(s.vidas + 1, maxLives);
             criarExplosao(p.x + p.largura / 2, p.y + p.altura / 2, "#c084fc");
           } else if (p.tipo === "escudo") {
-            somBeep(1000, 0.1, 0.3); // pwr
+            audio.playSFX("item");
             s.escudoAtivo = true;
             s.framesEscudo = s.MAX_FRAMES_ESCUDO;
             criarExplosao(p.x + p.largura / 2, p.y + p.altura / 2, "#3ad1ff");
           } else if (p.tipo === "moeda") {
-            somBeep(2000, 0.05, 0.2); // high blip for coin
+            audio.playSFX("coin");
             adicionarMoedas(15);
             criarExplosao(p.x + p.largura / 2, p.y + p.altura / 2, "#FFD700");
           }
@@ -1202,7 +1855,8 @@ export default function GameCanvas({ active }: { active: boolean }) {
       if (!multiplayer.isCoop || isHost) {
         // Speed Formula: currentSpeed = baseSpeed + (cycleScore * speedFactor)
         const speedFactor = 0.0005;
-        let currentSpeed = baseSpeed + (cycleScore * speedFactor);
+        const speedMult = s.currentSector === 2 ? 1.2 : 1.0;
+        let currentSpeed = (baseSpeed + (cycleScore * speedFactor)) * speedMult;
         
         // During Boss difficulty reduces
         if (isBossActive) currentSpeed *= 0.7;
@@ -1221,7 +1875,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
           if (m.isCrystal) {
              s.bossTimer += 3;
              s.lastTimeBonusFrames = 20;
-             somBeep(1500, 0.1, 0.3);
+             audio.playSFX("item");
              s.floatingTexts.push({
                x: m.x + m.largura / 2,
                y: m.y,
@@ -1233,10 +1887,30 @@ export default function GameCanvas({ active }: { active: boolean }) {
              continue;
           }
 
-          somBeep(200, 0.15, 0.25); // dano
+          if (s.drone.type === "drone_shield" && s.drone.shieldActive && !s.drone.shieldOnCooldown) {
+             s.drone.shieldActive = false;
+             s.drone.shieldOnCooldown = true;
+             audio.playSFX("explosion");
+             criarExplosao(m.x + m.largura / 2, m.y + m.altura / 2, "#00ffff");
+             
+             setTimeout(() => {
+                const innerState = gameState.current;
+                if (innerState && innerState.drone.type === "drone_shield") {
+                   innerState.drone.shieldActive = true;
+                   innerState.drone.shieldOnCooldown = false;
+                   audio.playSFX("achievement"); // Charged
+                }
+             }, 15000);
+             
+             s.meteoros.splice(i, 1);
+             continue;
+          }
+
+          audio.playSFX("explosion"); // dano
           criarExplosao(m.x + m.largura / 2, m.y + m.altura / 2, "#ff4444");
           s.meteoros.splice(i, 1);
           if (!s.escudoAtivo) {
+            s.damageTakenInMatch++;
             s.vidas--;
             if (s.vidas <= 0) {
               finalizarPartida();
@@ -1281,7 +1955,29 @@ export default function GameCanvas({ active }: { active: boolean }) {
 
             if (detectarColisao(s.jogador, a)) {
                s.aliens.splice(i, 1);
-               if (!s.escudoAtivo) s.vidas--;
+
+               if (s.drone.type === "drone_shield" && s.drone.shieldActive && !s.drone.shieldOnCooldown) {
+                  s.drone.shieldActive = false;
+                  s.drone.shieldOnCooldown = true;
+                  somBeep(400, 0.3, 0.3);
+                  criarExplosao(a.x, a.y, "#00ffff");
+                  
+                  setTimeout(() => {
+                     const innerState = gameState.current;
+                     if (innerState && innerState.drone.type === "drone_shield") {
+                        innerState.drone.shieldActive = true;
+                        innerState.drone.shieldOnCooldown = false;
+                        somBeep(600, 0.3, 0.2); // Charged
+                     }
+                  }, 15000);
+                  
+                  continue;
+               }
+
+               if (!s.escudoAtivo) {
+                 s.damageTakenInMatch++;
+                 s.vidas--;
+               }
                if (s.vidas <= 0) finalizarPartida();
                continue;
             }
@@ -1335,7 +2031,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
               if (s.meteoros[i].isCrystal) {
                  s.bossTimer += 3;
                  s.lastTimeBonusFrames = 20; 
-                 somBeep(1500, 0.1, 0.3);
+                 audio.playSFX("item");
                  s.floatingTexts.push({
                    x: s.meteoros[i].x + s.meteoros[i].largura / 2,
                    y: s.meteoros[i].y,
@@ -1360,7 +2056,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
                   });
               }
               if (Math.random() < 0.1) {
-                somBeep(2000, 0.05, 0.2); // high blip for coin
+                audio.playSFX("coin");
                 adicionarMoedas(1); // Small chance to drop coin on kill
               }
             }
@@ -1401,45 +2097,92 @@ export default function GameCanvas({ active }: { active: boolean }) {
             }
 
             // Boss Shooting
-            if (s.contadorFrames % 120 === 0) { // Approx every 2s
-              criarTiroBoss(s.boss.x + s.boss.largura * 0.5, s.boss.y + s.boss.altura * 0.8);
+            if (s.bossType === 2) {
+               // Boss II: Destruidor (Triple Fan Laser)
+               if (s.contadorFrames % 100 === 0) {
+                  criarTiroBoss(s.boss.x + s.boss.largura * 0.2, s.boss.y + s.boss.altura * 0.82);
+                  criarTiroBoss(s.boss.x + s.boss.largura * 0.5, s.boss.y + s.boss.altura * 0.9);
+                  criarTiroBoss(s.boss.x + s.boss.largura * 0.8, s.boss.y + s.boss.altura * 0.82);
+               }
+               // Drone Spawn SPECIAL (2 drones every 20% HP)
+               const currentHPPercent = s.boss.hp / s.boss.maxHp;
+               if (currentHPPercent < s.lastDroneSpawnHp - 0.2) {
+                  s.lastDroneSpawnHp -= 0.2;
+                  for (let i = 0; i < 2; i++) {
+                     s.aliens.push({
+                        x: s.boss.x + (i === 0 ? 0 : s.boss.largura),
+                        y: s.boss.y + s.boss.altura / 2,
+                        largura: 40,
+                        altura: 30,
+                        vx: i === 0 ? -2 : 2,
+                        vy: 2,
+                        hp: 3,
+                        lastShot: 0
+                     });
+                  }
+               }
+            } else {
+               // Boss I: Standard
+               if (s.contadorFrames % 120 === 0) {
+                 criarTiroBoss(s.boss.x + s.boss.largura * 0.5, s.boss.y + s.boss.altura * 0.8);
+               }
             }
           }
 
           // Draw Boss (All renders)
           ctx.save();
           ctx.shadowBlur = 40;
-          ctx.shadowColor = "#ff0000";
+          ctx.shadowColor = s.bossType === 2 ? "#c084fc" : "#ff0000";
           
           // Outer glow for the "Galactic Boss" feel
+          const gradientColor = s.bossType === 2 ? "#c084fc" : "#ff0000";
+          const innerColor = s.bossType === 2 ? "#6d28d9" : "#990000";
+          
           const gradient = ctx.createRadialGradient(
             s.boss.x + s.boss.largura * 0.5, s.boss.y + s.boss.altura * 0.5, 0,
             s.boss.x + s.boss.largura * 0.5, s.boss.y + s.boss.altura * 0.5, s.boss.largura * 0.6
           );
-          gradient.addColorStop(0, "#ff0000");
-          gradient.addColorStop(0.5, "#990000");
+          gradient.addColorStop(0, gradientColor);
+          gradient.addColorStop(0.5, innerColor);
           gradient.addColorStop(1, "transparent");
           ctx.fillStyle = gradient;
           ctx.beginPath();
           ctx.arc(s.boss.x + s.boss.largura * 0.5, s.boss.y + s.boss.altura * 0.5, s.boss.largura * 0.5, 0, Math.PI * 2);
           ctx.fill();
 
-          // Core details
-          ctx.fillStyle = "#330000";
-          ctx.beginPath();
-          ctx.arc(s.boss.x + s.boss.largura * 0.4, s.boss.y + s.boss.altura * 0.4, s.boss.largura * 0.15, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.beginPath();
-          ctx.arc(s.boss.x + s.boss.largura * 0.7, s.boss.y + s.boss.altura * 0.6, s.boss.largura * 0.1, 0, Math.PI * 2);
-          ctx.fill();
-          
-          // Eyes/Lights
-          ctx.fillStyle = "#ff6666";
-          ctx.shadowBlur = 20;
-          ctx.shadowColor = "#ffcccc";
-          ctx.beginPath();
-          ctx.arc(s.boss.x + s.boss.largura * 0.45, s.boss.y + s.boss.altura * 0.45, 8, 0, Math.PI * 2);
-          ctx.fill();
+          if (s.bossType === 2) {
+             // Destruidor specifics
+             ctx.fillStyle = "#1e1b4b";
+             ctx.fillRect(s.boss.x + s.boss.largura * 0.2, s.boss.y + s.boss.altura * 0.2, s.boss.largura * 0.6, s.boss.largura * 0.6);
+             ctx.strokeStyle = "#c084fc";
+             ctx.lineWidth = 4;
+             ctx.strokeRect(s.boss.x + s.boss.largura * 0.2, s.boss.y + s.boss.altura * 0.2, s.boss.largura * 0.6, s.boss.largura * 0.6);
+             
+             // Glowing core
+             const corePulse = Math.sin(s.contadorFrames * 0.1) * 5;
+             ctx.fillStyle = "#fff";
+             ctx.shadowBlur = 20;
+             ctx.beginPath();
+             ctx.arc(s.boss.x + s.boss.largura * 0.5, s.boss.y + s.boss.altura * 0.5, 20 + corePulse, 0, Math.PI * 2);
+             ctx.fill();
+          } else {
+            // Core details
+            ctx.fillStyle = "#330000";
+            ctx.beginPath();
+            ctx.arc(s.boss.x + s.boss.largura * 0.4, s.boss.y + s.boss.altura * 0.4, s.boss.largura * 0.15, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(s.boss.x + s.boss.largura * 0.7, s.boss.y + s.boss.altura * 0.6, s.boss.largura * 0.1, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Eyes/Lights
+            ctx.fillStyle = "#ff6666";
+            ctx.shadowBlur = 20;
+            ctx.shadowColor = "#ffcccc";
+            ctx.beginPath();
+            ctx.arc(s.boss.x + s.boss.largura * 0.45, s.boss.y + s.boss.altura * 0.45, 8, 0, Math.PI * 2);
+            ctx.fill();
+          }
           ctx.restore();
 
           // Sync Boss Stats to UI
@@ -1524,9 +2267,29 @@ export default function GameCanvas({ active }: { active: boolean }) {
         ctx.fill();
         if (detectarColisao(s.jogador, t)) {
           s.bossTiros.splice(i, 1);
+          
+          if (s.drone.type === "drone_shield" && s.drone.shieldActive && !s.drone.shieldOnCooldown) {
+            s.drone.shieldActive = false;
+            s.drone.shieldOnCooldown = true;
+            audio.playSFX("explosion");
+            criarExplosao(t.x, t.y, "#00ffff");
+            
+            setTimeout(() => {
+               const innerState = gameState.current;
+               if (innerState && innerState.drone.type === "drone_shield") {
+                  innerState.drone.shieldActive = true;
+                  innerState.drone.shieldOnCooldown = false;
+                  audio.playSFX("achievement"); // Charged
+               }
+            }, 15000);
+            
+            continue;
+          }
+
           if (!s.escudoAtivo) {
+            s.damageTakenInMatch++;
             s.vidas--;
-            somBeep(200, 0.15, 0.25);
+            audio.playSFX("explosion");
             if (s.vidas <= 0) finalizarPartida();
           }
           continue;
@@ -1574,6 +2337,14 @@ export default function GameCanvas({ active }: { active: boolean }) {
               if (s.boss.hp <= 0 && !s.boss.isDead) {
                  // LOCK THE STATE IMMEDIATELY TO PREVENT DOUBLE REWARDS
                  s.boss.isDead = true; 
+                 
+                 // v8.0 ACHIEVEMENT
+                 const store = useGameStore.getState();
+                 store.unlockAchievement('BOSS_SLAYER');
+                 if (s.bossType === 2) {
+                   store.unlockAchievement('VETERANO_NEBULOSA');
+                 }
+
                  s.isBossActiveLocal = false; // Internal lock
                  const currentBoss = s.boss;
                  s.boss = null;
@@ -1583,15 +2354,11 @@ export default function GameCanvas({ active }: { active: boolean }) {
 
                  // Boss Defeated Logic
                  if (gameMode === "boss") {
-                    criarExplosao(currentBoss.x + currentBoss.largura * 0.5, currentBoss.y + currentBoss.altura * 0.5, "#ffD700", 100);
+                    const winColor = s.bossType === 2 ? "#c084fc" : "#ffD700";
+                    criarExplosao(currentBoss.x + currentBoss.largura * 0.5, currentBoss.y + currentBoss.altura * 0.5, winColor, 100);
                     // Victory Reward for Boss Mode
-                    const rewardCoins = 10000;
+                    const rewardCoins = s.bossType === 2 ? 50000 : 10000;
                     adicionarMoedas(rewardCoins);
-                    
-                    // Sync permanent reward to Firestore
-                    if (user?.uid) {
-                       // saveMatchResults will handle the sync
-                    }
                     
                     finalizarPartida(true);
                     return;
@@ -1599,7 +2366,8 @@ export default function GameCanvas({ active }: { active: boolean }) {
                  
                  const isClassic = gameMode === "classic";
                  if (isBossActive || isClassic) {
-                    const rewardCoins = isClassic ? 10000 : (100 * bossLevel);
+                    audio.playSFX("achievement");
+                    const rewardCoins = s.bossType === 2 ? 50000 : 10000;
                     const rewardScore = isClassic ? 0 : (500 * bossLevel);
                     
                     // Add coins to current session count
@@ -1616,6 +2384,16 @@ export default function GameCanvas({ active }: { active: boolean }) {
                        score: s.pontuacao 
                     });
 
+                    if (s.bossType === 2) {
+                       s.floatingTexts.push({
+                          x: canvas.width / 2,
+                          y: canvas.height / 2,
+                          texto: "🎖️ VETERANO DA NEBULOSA DESBLOQUEADO!",
+                          cor: "#c084fc",
+                          vida: 5.0
+                       });
+                    }
+
                     // Update Firestore securely if user exists (Permanent Reward)
                     if (user?.uid) {
                        const userRef = doc(db, "users", user.uid);
@@ -1628,10 +2406,24 @@ export default function GameCanvas({ active }: { active: boolean }) {
                        s.floatingTexts.push({
                           x: currentBoss.x + currentBoss.largura/2,
                           y: currentBoss.y + currentBoss.altura/2,
-                          texto: "+10.000 MOEDAS!",
+                          texto: "+" + rewardCoins.toLocaleString() + " MOEDAS!",
                           cor: "#FFD700",
                           vida: 3.0
                        });
+                       
+                       // Sector Transition Logic
+                       if (s.currentSector === 1 && s.pontuacao >= 10000) {
+                          s.currentSector = 2;
+                          useGameStore.getState().setSector(2);
+                          audio.playBGM("sector2");
+                          s.floatingTexts.push({
+                             x: canvas.width / 2,
+                             y: canvas.height / 2,
+                             texto: "🚀 SETOR 2 ALCANÇADO!",
+                             cor: "#00ffff",
+                             vida: 4.0
+                          });
+                       }
                     }
 
                     resetCycle(); // bossLevel++, cycleScore = 0, isBossActive = false, increase baseSpeed, nextBossScore = score + 10k
@@ -1655,13 +2447,18 @@ export default function GameCanvas({ active }: { active: boolean }) {
       const shouldTriggerBossInBossMode = (gameMode === "boss") && !s.bossSpawned && s.bossTimer <= 0;
 
       if (!s.boss && !s.isBossActiveLocal && (shouldTriggerBossInClassic || shouldTriggerBossInBossMode)) {
+         audio.playSFX("boss_spawn");
          setBossActive(true);
          s.isBossActiveLocal = true;
          s.bossSpawned = true;
          if (isClassic) s.lastBossSpawnScore = nextBossScore;
          if (isBossMode) s.meteoros = []; // Clear arena for the boss
 
-         const bossLife = isClassic ? 5000 : (10000 + (bossLevel - 1) * 5000);
+         const isBoss2 = isClassic && s.pontuacao >= 20000;
+         s.bossType = isBoss2 ? 2 : 1;
+         s.lastDroneSpawnHp = 1.0;
+
+         const bossLife = isBoss2 ? 5000 : (isClassic ? 5000 : (10000 + (bossLevel - 1) * 5000));
          s.boss = {
            x: canvas.width / 2 - 125,
            y: -250,
@@ -1675,13 +2472,13 @@ export default function GameCanvas({ active }: { active: boolean }) {
            isDead: false // Local flag for single-shot reward
          };
          setBossStats(s.boss.hp, s.boss.maxHp);
-         somBeep(300, 0.5, 0.5); // Boss entrance sound
+         
          s.floatingTexts.push({
            x: canvas.width / 2,
            y: canvas.height / 2,
-           texto: isClassic ? "CHEFÃO APARECEU!" : "BOSS LEVEL " + bossLevel,
-           cor: "#ff0000",
-           vida: 2.0
+           texto: isBoss2 ? "⚠️ DESTRUIDOR DE NEBULOSAS ⚠️" : (isClassic ? "CHEFÃO APARECEU!" : "BOSS LEVEL " + bossLevel),
+           cor: isBoss2 ? "#c084fc" : "#ff0000",
+           vida: 3.0
          });
       }
 
@@ -1703,7 +2500,8 @@ export default function GameCanvas({ active }: { active: boolean }) {
       if (!s.bossSpawned && !isBossActive && s.gameMode !== "gold_rush") {
           // Authority Spawning
           if (!multiplayer.isCoop || isHost) {
-            if (Math.random() < s.chanceSpawnInimigo + s.nivel * 0.003)
+            const spawnFreqMult = s.currentSector === 2 ? 1.25 : 1.0;
+            if (Math.random() < (s.chanceSpawnInimigo + s.nivel * 0.003) * spawnFreqMult)
               criarMeteoro();
           }
       }
@@ -1784,6 +2582,29 @@ export default function GameCanvas({ active }: { active: boolean }) {
     const loop = () => {
       const isCurrentlyPaused = useGameStore.getState().isPaused;
 
+      // Handle Item Effects (Visual/Gameplay execution)
+      const itemEffect = useGameStore.getState().lastItemEffect;
+      if (itemEffect && s.rodando && !isCurrentlyPaused) {
+         const type = itemEffect.tipo;
+         if (type === 'escudo_manual') {
+             s.escudoAtivo = true;
+             s.framesEscudo = 480; // ~8s at 60fps
+             somBeep(800, 0.1, 0.2);
+         } else if (type === 'bomba_limpeza') {
+             s.meteoros.forEach(m => criarExplosao(m.x + m.largura/2, m.y + m.altura/2, m.cor));
+             s.meteoros = [];
+             s.aliens = [];
+             somBeep(150, 0.5, 0.5);
+         } else if (type === 'super_tiro') {
+             const preEffectWeapon = s.equipedWeapon;
+             s.equipedWeapon = "triple_shot";
+             setTimeout(() => { if(s.rodando) s.equipedWeapon = preEffectWeapon; }, 8000);
+             somBeep(400, 0.2, 0.4);
+         }
+         // Clear the effect to prevent re-triggering
+         useGameStore.getState().setLastItemEffect(null);
+      }
+
       if (active && s.rodando && !isCurrentlyPaused) {
         const now = Date.now();
         if (s.lastPointTime === 0) s.lastPointTime = now;
@@ -1841,6 +2662,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
       canvas.removeEventListener("touchmove", handleTouchMove);
       canvas.removeEventListener("touchend", handleTouchEnd);
       canvas.removeEventListener("touchcancel", handleTouchEnd);
+      window.removeEventListener("keydown", handleKeyDown);
       canvas.removeEventListener("mousedown", handleMouseDown);
       canvas.removeEventListener("mousemove", handleMouseMove);
       canvas.removeEventListener("mouseup", handleMouseUp);
@@ -1848,6 +2670,8 @@ export default function GameCanvas({ active }: { active: boolean }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile.id, gameMode, phase, activeCards, multiplayer.sessionId, active]);
+
+  if (!mounted) return null;
 
   return (
     <div className="relative w-full h-full pointer-events-auto overflow-hidden">
@@ -1942,6 +2766,83 @@ export default function GameCanvas({ active }: { active: boolean }) {
           </motion.div>
         )}
       </AnimatePresence>
+      {profile.firstTime && (
+        <TutorialOverlay onComplete={() => useGameStore.getState().updateProfile({ firstTime: false })} />
+      )}
+    </div>
+  );
+}
+
+function TutorialOverlay({ onComplete }: { onComplete: () => void }) {
+  const [step, setStep] = useState(0);
+  const { setIsPaused } = useGameStore();
+
+  useEffect(() => {
+    setIsPaused(true);
+    return () => setIsPaused(false);
+  }, [setIsPaused]);
+
+  const steps = [
+    {
+      title: "🚀 BEM-VINDO RECRUTA!",
+      text: "Arraste para mover sua nave e atirar automaticamente.",
+      icon: <Zap className="w-12 h-12 text-[#00ffff]" />
+    },
+    {
+      title: "🎒 MOCHILA DE COMBATE",
+      text: "Use os itens da mochila para ativar escudos, bombas e tiros especiais.",
+      icon: <Shield className="w-12 h-12 text-[#c084fc]" />
+    },
+    {
+      title: "👾 SETORES E CHEFÕES",
+      text: "Derrote Chefões para avançar de setor e ganhar recompensas épicas.",
+      icon: <Coins className="w-12 h-12 text-[#ffd966]" />
+    }
+  ];
+
+  return (
+    <div className="fixed inset-0 z-[10100] bg-black/80 backdrop-blur-md flex items-center justify-center p-6">
+      <motion.div 
+        initial={{ scale: 0.9, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        className="max-w-md w-full bg-black/40 border border-white/10 rounded-2xl p-8 text-center"
+      >
+        <div className="flex justify-center mb-6">
+          <motion.div 
+            key={step}
+            initial={{ y: 10, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+          >
+            {steps[step].icon}
+          </motion.div>
+        </div>
+        <h2 className="text-xl font-bold text-white mb-2 font-mono uppercase tracking-widest">{steps[step].title}</h2>
+        <p className="text-white/60 text-sm mb-8">{steps[step].text}</p>
+        
+        <div className="flex gap-4">
+          {step > 0 && (
+            <Button variant="secondary" className="flex-1" onClick={() => setStep(step - 1)}>
+              VOLTAR
+            </Button>
+          )}
+          <Button 
+            variant="primary" 
+            className="flex-1" 
+            onClick={() => {
+              if (step < steps.length - 1) setStep(step + 1);
+              else onComplete();
+            }}
+          >
+            {step < steps.length - 1 ? "PRÓXIMO" : "ENTENDI!"}
+          </Button>
+        </div>
+        
+        <div className="flex justify-center gap-2 mt-8">
+          {steps.map((_, i) => (
+            <div key={i} className={`w-2 h-2 rounded-full ${i === step ? 'bg-[#00ffff]' : 'bg-white/10'}`} />
+          ))}
+        </div>
+      </motion.div>
     </div>
   );
 }

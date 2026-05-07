@@ -5,6 +5,7 @@ import { auth } from "@/lib/firebase";
 import Button from "@/components/ui/Button";
 import { SKINS_CONFIG } from "@/lib/skins";
 import { motion, AnimatePresence } from "motion/react";
+import AchievementsScreen from "./AchievementsScreen";
 // import emailjs from '@emailjs/browser';
 import {
   X,
@@ -21,11 +22,12 @@ import {
   AlertTriangle,
   Lock,
   Send,
+  CloudLightning,
 } from "lucide-react";
 import { useState, useRef } from "react";
 
 export default function ProfileScreen() {
-  const { setScreen, profile, updateProfile, isProfileLoaded, user, logout } = useGameStore();
+  const { setScreen, profile, updateProfile, isProfileLoaded, user, logout, triggerGlobalEvent } = useGameStore();
   const [isEditingMode, setIsEditingMode] = useState(false);
   const [editedName, setEditedName] = useState(profile.name);
   const [editedRecoveryEmail, setEditedRecoveryEmail] = useState(profile.recoveryEmail || "");
@@ -49,6 +51,13 @@ export default function ProfileScreen() {
   const [passwordError, setPasswordError] = useState("");
   const [passwordSuccess, setPasswordSuccess] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [activeTab, setActiveTab] = useState<"general" | "achievements">("general");
+
+  // v8.0 Promo Code States
+  const [promoCodeInput, setPromoCodeInput] = useState("");
+  const [isRedeeming, setIsRedeeming] = useState(false);
+  const [redeemFeedback, setRedeemFeedback] = useState<{ message: string; type: "success" | "error" } | null>(null);
+
   const [userInputCode, setUserInputCode] = useState("");
   const [isVerifyingCode, setIsVerifyingCode] = useState(false);
   const [isSendingEmail, setIsSendingEmail] = useState(false);
@@ -250,6 +259,33 @@ export default function ProfileScreen() {
     }
   };
 
+  const handleRedeemPromo = async () => {
+    if (!promoCodeInput.trim()) {
+      setRedeemFeedback({ message: "⚠️ Por favor, digite um código.", type: "error" });
+      setTimeout(() => setRedeemFeedback(null), 4000);
+      return;
+    }
+    if (isRedeeming) return;
+
+    setIsRedeeming(true);
+    setRedeemFeedback(null);
+    try {
+      const { redeemGiftCode } = useGameStore.getState();
+      const result = await redeemGiftCode(promoCodeInput);
+      if (result.success) {
+        setRedeemFeedback({ message: result.message, type: "success" });
+        setPromoCodeInput("");
+      } else {
+        setRedeemFeedback({ message: result.message, type: "error" });
+      }
+    } catch (e: any) {
+      setRedeemFeedback({ message: "Erro ao conectar com o servidor.", type: "error" });
+    } finally {
+      setIsRedeeming(false);
+      setTimeout(() => setRedeemFeedback(null), 4000);
+    }
+  };
+
   return (
     <div className="w-full h-full flex flex-col p-6 pt-24 overflow-y-auto pb-10">
       <div className="flex items-center justify-between mb-6">
@@ -265,8 +301,42 @@ export default function ProfileScreen() {
         </h2>
       </div>
 
-      <div className="glass-panel p-8 rounded-[2rem] flex flex-col gap-8 shadow-2xl border border-white/5">
-        {/* Name / Avatar Section */}
+      {/* Tabs Selector */}
+      <div className="flex gap-2 mb-6 p-1 bg-black/40 rounded-2xl border border-white/5 pointer-events-auto">
+        <button
+          onClick={() => setActiveTab("general")}
+          className={`flex-1 py-3 rounded-xl text-[10px] font-black uppercase tracking-[0.2em] transition-all ${
+            activeTab === "general"
+              ? "bg-[#00d2ff]/20 text-[#00d2ff] border border-[#00d2ff]/30 shadow-[0_0_15px_rgba(0,210,255,0.2)]"
+              : "text-white/40 hover:text-white/60"
+          }`}
+        >
+          Informações
+        </button>
+        <button
+          onClick={() => setActiveTab("achievements")}
+          className={`flex-1 py-3 rounded-xl text-[10px] font-black uppercase tracking-[0.2em] transition-all ${
+            activeTab === "achievements"
+              ? "bg-yellow-500/20 text-yellow-500 border border-yellow-500/30 shadow-[0_0_15px_rgba(255,215,0,0.2)]"
+              : "text-white/40 hover:text-white/60"
+          }`}
+        >
+          🎖️ Medalhas
+        </button>
+      </div>
+
+      <AnimatePresence mode="wait">
+        {activeTab === "general" ? (
+          <motion.div
+            key="general-tab"
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.95 }}
+            transition={{ duration: 0.2 }}
+            className="flex flex-col gap-8"
+          >
+            <div className="glass-panel p-8 rounded-[2rem] flex flex-col gap-8 shadow-2xl border border-white/5">
+              {/* Name / Avatar Section */}
         <div className="flex flex-col sm:flex-row items-center gap-6 border-b border-white/10 pb-8 relative">
           <div className="flex flex-col items-center gap-3 shrink-0">
             <button 
@@ -535,6 +605,42 @@ export default function ProfileScreen() {
            </Button>
         </div>
 
+        {/* v8.0 Promo Code Section */}
+        <div className="bg-white/5 rounded-2xl p-4 flex flex-col gap-3 border border-white/5 relative overflow-hidden pointer-events-auto">
+           <div className="flex items-center gap-3">
+              <Trophy className="w-5 h-5 text-yellow-500" />
+              <div className="flex flex-col">
+                 <h4 className="text-sm font-bold text-white uppercase tracking-wider">Código de Resgate</h4>
+                 <p className="text-[10px] text-[#9aaec2] uppercase tracking-widest font-mono opacity-60">Resgate recompensas da v8.0.</p>
+              </div>
+           </div>
+           <div className="flex gap-2">
+              <input 
+                type="text" 
+                value={promoCodeInput}
+                onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())}
+                placeholder="EX: BEMVINDO2026"
+                className="flex-1 bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 text-white outline-none focus:border-yellow-500/50 transition-all font-mono text-xs"
+              />
+              <button 
+                onClick={handleRedeemPromo}
+                disabled={isRedeeming || !promoCodeInput.trim()}
+                className="px-4 py-2 bg-yellow-500/20 text-yellow-500 border border-yellow-500/30 rounded-xl font-black uppercase text-[10px] tracking-widest hover:bg-yellow-500/40 transition-all disabled:opacity-50"
+              >
+                {isRedeeming ? "..." : "RESGATAR"}
+              </button>
+           </div>
+           {redeemFeedback && (
+             <motion.p 
+               initial={{ opacity: 0, y: 5 }}
+               animate={{ opacity: 1, y: 0 }}
+               className={`text-[9px] font-bold uppercase tracking-widest text-center mt-1 ${redeemFeedback.type === 'success' ? 'text-[#00ffaa]' : 'text-red-400'}`}
+             >
+               {redeemFeedback.message}
+             </motion.p>
+           )}
+        </div>
+
         {/* Stats */}
         <div className="grid grid-cols-2 gap-4">
           <div className="bg-white/5 rounded-2xl p-4 flex flex-col items-center justify-center border border-white/5">
@@ -543,7 +649,7 @@ export default function ProfileScreen() {
               Recorde
             </span>
             <span className="text-xl font-bold text-white drop-shadow-[0_0_8px_rgba(255,255,255,0.5)]">
-              {profile.highScore}
+              {profile.highScore || 0}
             </span>
           </div>
           <div className="bg-white/5 rounded-2xl p-4 flex flex-col items-center justify-center border border-white/5">
@@ -552,7 +658,7 @@ export default function ProfileScreen() {
               Partidas
             </span>
             <span className="text-xl font-bold text-white drop-shadow-[0_0_8px_rgba(0,210,255,0.5)]">
-              {profile.totalGames}
+              {profile.totalGames || 0}
             </span>
           </div>
           <div className="bg-white/5 rounded-2xl p-4 flex flex-col items-center justify-center border border-white/5 col-span-2">
@@ -561,10 +667,46 @@ export default function ProfileScreen() {
               Inimigos Destruídos
             </span>
             <span className="text-xl font-bold text-white drop-shadow-[0_0_8px_rgba(255,68,68,0.5)]">
-              {profile.enemiesDestroyed}
+              {profile.enemiesDestroyed || 0}
             </span>
           </div>
         </div>
+
+        {/* ADMIN CLIMATE CONTROL */}
+        {(auth.currentUser?.uid === "HstD4V9xUPMeG0oAonFzW2fEsqg2" || profile.role === "admin") && (
+          <div className="bg-red-500/10 border border-red-500/20 rounded-2xl p-4 flex flex-col gap-3">
+             <div className="flex items-center gap-3">
+                <CloudLightning className="w-5 h-5 text-red-500" />
+                <div className="flex flex-col">
+                   <h4 className="text-sm font-bold text-white uppercase tracking-wider">Controle Climático (Admin)</h4>
+                   <p className="text-[10px] text-[#9aaec2] uppercase tracking-widest">Dispare eventos globais para todos jogadores.</p>
+                </div>
+             </div>
+             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <Button 
+                   onClick={() => triggerGlobalEvent("solar_storm")}
+                   variant="secondary" 
+                   className="py-2 text-[10px] font-black tracking-widest border-orange-500/30 text-orange-500"
+                >
+                   Tempestade Solar
+                </Button>
+                <Button 
+                   onClick={() => triggerGlobalEvent("gravity_anomaly")}
+                   variant="secondary" 
+                   className="py-2 text-[10px] font-black tracking-widest border-purple-500/30 text-purple-500"
+                >
+                   Anomalia Grav.
+                </Button>
+                <Button 
+                   onClick={() => triggerGlobalEvent(null)}
+                   variant="secondary" 
+                   className="py-2 text-[10px] font-black tracking-widest border-red-500/30 text-red-500"
+                >
+                   Limpar Clima
+                </Button>
+             </div>
+          </div>
+        )}
 
         <Button onClick={() => logout()} variant="secondary" className="mt-4">
           Sair da Conta
@@ -577,7 +719,21 @@ export default function ProfileScreen() {
           <Trash2 className="w-3 h-3" />
           Excluir Minha Conta Permanentemente
         </button>
-      </div>
+            </div>
+          </motion.div>
+        ) : (
+          <motion.div
+            key="achievements-tab"
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.95 }}
+            transition={{ duration: 0.2 }}
+            className="glass-panel p-8 rounded-[2rem] border border-white/5"
+          >
+            <AchievementsScreen />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {showConversionModal && (

@@ -10,12 +10,30 @@ import { collection, query, orderBy, limit, getDocs, onSnapshot, doc, getDoc, se
 import { db, auth } from "@/lib/firebase";
 import { sendFriendRequest, sendGameInvite, removeFriend } from "@/lib/social-actions";
 import { assertAuth } from "@/lib/firestore-debug";
+import { audio } from "@/lib/audio";
 
 export default function MenuScreen() {
   const { 
     setScreen, profile, setGameMode, setPhase, setGameStatus, setMultiplayer, 
     setIsRewardsModalOpen, setRewardsTab, transferCoins, user, isAuthReady
   } = useGameStore();
+
+  useEffect(() => {
+    // We let app/page.tsx handle the initial BGM play on interaction
+    // But we ensure the settings are respected if they change
+    if (isAuthReady && profile?.settings?.musicEnabled) {
+      audio.playBGM("menu");
+    } else {
+      audio.stopBGM();
+    }
+  }, [isAuthReady, profile?.settings?.musicEnabled]);
+
+  const handleUserInteraction = () => {
+    // This is called by the root div click
+    // It ensures that even if app/page.tsx listener was removed, we still try to play
+    audio.playBGM("menu");
+  };
+
   const [isModuleModalOpen, setIsModuleModalOpen] = useState(false);
   const [isSocialModalOpen, setIsSocialModalOpen] = useState(false);
   const [isModeChoiceOpen, setIsModeChoiceOpen] = useState<string | null>(null);
@@ -138,7 +156,10 @@ export default function MenuScreen() {
   };
 
   return (
-    <div className="w-full min-h-full flex flex-col items-center justify-center p-6 relative z-10 pt-24 pb-12">
+    <div 
+      className="w-full min-h-full flex flex-col items-center justify-center p-6 relative z-10 pt-24 pb-12"
+      onClick={handleUserInteraction}
+    >
       {/* Top Profile Header */}
       <motion.div
         initial={{ y: -50, opacity: 0 }}
@@ -157,12 +178,12 @@ export default function MenuScreen() {
         </div>
         <div className="flex flex-col pr-2">
           <span className="text-[10px] text-[#00d2ff] uppercase tracking-[0.2em] font-orbitron font-bold">
-            {profile.name}
+            {String(profile.name || "Piloto X")}
           </span>
           <div className="flex items-center gap-2 mt-0.5">
             <span className="text-white text-xs font-bold flex items-center gap-1 drop-shadow-[0_0_8px_rgba(255,215,0,0.8)]">
               <Coins className="w-3 h-3 text-yellow-500" />
-              {profile.coins}
+              {Number(profile.coins || 0)}
             </span>
           </div>
         </div>
@@ -713,10 +734,7 @@ export default function MenuScreen() {
           <Button 
             variant="secondary" 
             onClick={() => {
-              if (!profile.isVerified) {
-                alert("⚠️ ACESSO RESTRITO\n\nSeu e-mail ainda não foi verificado. Por favor, verifique seu e-mail para acessar o Ranking Global.");
-                return;
-              }
+              console.log("🏆 Clique no botão Ranking detectado!");
               setScreen("leaderboard");
             }}
           >
@@ -753,17 +771,18 @@ export default function MenuScreen() {
                       <span className="relative z-10">{p.avatar || '👽'}</span>
                     ) : (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={p.avatar || ''} alt={p.name} className="w-full h-full object-cover z-10" />
+                      <img src={p.avatar || ''} alt={String(p.name || 'Piloto')} className="w-full h-full object-cover z-10" />
                     )}
                   </div>
-                  {p.name}
+                  {String(p.name || "Piloto X")}
                 </span>
-                <span className="text-[#00ffaa] font-bold">{p.score}</span>
+                <span className="text-[#00ffaa] font-bold">{Number(p.score || 0)}</span>
               </div>
             ))}
           </div>
         </motion.div>
       )}
+
     </div>
   );
 }

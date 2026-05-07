@@ -1,0 +1,77 @@
+{
+  "entities": {
+    "promoCode": {
+      "title": "Promo Code",
+      "description": "Configuration for promotional codes that give rewards.",
+      "type": "object",
+      "properties": {
+        "rewardCoins": {
+          "type": "number",
+          "description": "Amount of coins granted by the code."
+        },
+        "rewardItems": {
+          "type": "array",
+          "description": "List of item IDs (skins, weapons, etc.) granted by the code."
+        },
+        "isUsed": {
+          "type": "boolean",
+          "description": "Whether the code has been used (useful for single-use global codes)."
+        },
+        "expirationDate": {
+          "type": "string",
+          "format": "date-time",
+          "description": "The date when the code becomes invalid."
+        }
+      },
+      "required": [
+        "rewardCoins"
+      ]
+    },
+    "userRedemption": {
+      "title": "User Redemption",
+      "description": "Record of a specific user redeeming a promo code.",
+      "type": "object",
+      "properties": {
+        "redeemedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of when the code was redeemed."
+        },
+        "rewardCoins": {
+          "type": "number"
+        },
+        "rewardItems": {
+          "type": "array"
+        }
+      }
+    },
+    "user": {
+      "title": "User Profile",
+      "description": "Core profile data for each pilot.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "coins": { "type": "number" },
+        "usedCodes": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "List of promo codes already redeemed by this user."
+        }
+      }
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "user",
+      "description": "Individual pilot profiles."
+    },
+    "/promoCodes/{code}": {
+      "schema": "promoCode",
+      "description": "Global collection of active promotional codes."
+    },
+    "/users/{userId}/redeemedCodes/{code}": {
+      "schema": "userRedemption",
+      "description": "Sub-collection tracking redemptions per user to prevent duplicate use."
+    }
+  }
+}
