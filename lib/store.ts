@@ -49,8 +49,9 @@ export interface PlayerProfile {
   highScore: number;
   totalGames: number;
   enemiesDestroyed: number;
-  coins: number;
+  balance: number;
   role: "player" | "admin";
+  isAdmin: boolean;
   unlockedSkins: string[];
   equippedSkin: string;
   unlockedShips: string[];
@@ -74,6 +75,13 @@ export interface PlayerProfile {
   dailyMissions: DailyMission[];
   achievements: Achievement[];
   lastMissionsRefresh: string | null;
+  lastGift?: {
+    type: string;
+    itemId: string;
+    value: number;
+    from: string;
+    timestamp: number;
+  };
   settings: {
     soundEnabled: boolean;
     musicEnabled: boolean;
@@ -98,8 +106,9 @@ export const defaultProfile: PlayerProfile = {
   highScore: 0,
   totalGames: 0,
   enemiesDestroyed: 0,
-  coins: 0,
+  balance: 0,
   role: "player",
+  isAdmin: false,
   unlockedSkins: ["basic"],
   equippedSkin: "basic",
   unlockedShips: ["interceptor"],
@@ -153,6 +162,8 @@ interface GameState {
   profile: PlayerProfile;
   isProfileLoaded: boolean;
   unsubscribeProfile: (() => void) | null;
+  unsubscribeChat: (() => void) | null;
+  unsubscribeClimate: (() => void) | null;
   loadProfileWithId: (userId: string, email?: string) => Promise<void>;
   logout: () => void;
   updateProfile: (updates: Partial<PlayerProfile>) => Promise<void>;
@@ -171,7 +182,7 @@ interface GameState {
   rewardsTab: "checkin" | "missions";
   setRewardsTab: (tab: "checkin" | "missions") => void;
   saveMatchResults: (stats: { 
-    coins: number; 
+    balance: number; 
     score: number; 
     enemies?: number;
     newUnlocks?: string[];
@@ -181,7 +192,7 @@ interface GameState {
 
   // Game session states
   currentScore: number;
-  currentCoins: number;
+  currentBalance: number;
   currentLevel: number;
   currentLives: number;
   maxLives: number;
@@ -295,6 +306,8 @@ interface GameState {
   equipDrone: (droneId: string | null) => Promise<void>;
   adminSetCoins: (amount: number) => Promise<void>;
   adminUnlockAll: () => Promise<void>;
+  adminGrantItem: (targetId: string, type: string, itemId: string, value?: any) => Promise<void>;
+  searchUserByEmail: (email: string) => Promise<{ id: string, name: string } | null>;
   convertAnonymousAccount: (username: string, password: string, recoveryEmail?: string) => Promise<void>;
   sendVerificationEmail: (userData: string | { recoveryEmail: string }) => Promise<void>;
   verifyEmailCode: (code: string) => Promise<boolean>;
@@ -388,28 +401,66 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (get().isAuthReady) return;
     
     onAuthStateChanged(auth, (user) => {
-      set({ user, isAuthReady: true });
+      const { unsubscribeChat, unsubscribeClimate } = get();
+      if (unsubscribeChat) unsubscribeChat();
+      if (unsubscribeClimate) unsubscribeClimate();
+
+      set({ 
+        user, 
+        isAuthReady: true,
+        unsubscribeChat: null,
+        unsubscribeClimate: null
+      });
 
       // Listen to Global Chat
       const chatQuery = query(collection(db, "globalChat"), orderBy("timestamp", "desc"), limit(20));
-      onSnapshot(chatQuery, (snap) => {
+      const unsubChat = onSnapshot(chatQuery, (snap) => {
+        // v8.1 Guard: Stop if user logged out
+        if (!get().user) return;
+
         const messages: any[] = [];
         snap.forEach(doc => {
           messages.push({ id: doc.id, ...doc.data() });
         });
         
         set({ globalChat: messages.reverse() });
+      }, (err) => {
+        const error = err as { code?: string; message?: string };
+        console.error("DEBUG: Chat snapshot error:", error);
+        if (error.code === 'permission-denied') {
+          console.warn("DEBUG: Chat permission denied.");
+           const { unsubscribeChat } = get();
+           if (unsubscribeChat) {
+             unsubscribeChat();
+             set({ unsubscribeChat: null });
+           }
+        }
       });
 
       // Listen to global climate
-      onSnapshot(doc(db, "globalConfigs", "climate"), (snapshot) => {
+      const unsubClimate = onSnapshot(doc(db, "globalConfigs", "climate"), (snapshot) => {
+        // v8.1 Guard: Stop if user logged out
+        if (!get().user) return;
+
         if (snapshot.exists()) {
           const event = snapshot.data().currentEvent;
           if (get().activeEvent !== event) {
             set({ activeEvent: event });
           }
         }
+      }, (err) => {
+        const error = err as { code?: string; message?: string };
+        console.error("DEBUG: Climate snapshot error:", error);
+        if (error.code === 'permission-denied') {
+           const { unsubscribeClimate } = get();
+           if (unsubscribeClimate) {
+             unsubscribeClimate();
+             set({ unsubscribeClimate: null });
+           }
+        }
       });
+
+      set({ unsubscribeChat: unsubChat, unsubscribeClimate: unsubClimate });
 
       if (user) {
         testConnection(); // Verify connection now that we are supposedly authed
@@ -417,9 +468,19 @@ export const useGameStore = create<GameState>((set, get) => ({
       } else {
         // Clear session on logout
         sessionNotifiedAchievements.clear();
+        
+        // v8.1 Precision Logout: Cleanup all listeners
+        const { unsubscribeProfile } = get();
+        if (unsubscribeProfile) unsubscribeProfile();
+        if (unsubChat) unsubChat();
+        if (unsubClimate) unsubClimate();
+
         set({
           profile: defaultProfile,
           isProfileLoaded: false,
+          unsubscribeProfile: null,
+          unsubscribeChat: null,
+          unsubscribeClimate: null,
           screen: "auth"
         });
       }
@@ -435,6 +496,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   profile: defaultProfile,
   isProfileLoaded: false,
   unsubscribeProfile: null,
+  unsubscribeChat: null,
+  unsubscribeClimate: null,
 
   loadProfileWithId: async (userId: string, email?: string) => {
     const { unsubscribeProfile, profileUpdatedOnce, setProfileUpdatedOnce, user, isAuthReady } = get();
@@ -470,13 +533,15 @@ export const useGameStore = create<GameState>((set, get) => ({
           const unlockedDrones = Array.isArray(data.unlockedDrones) ? data.unlockedDrones : [];
           const equippedDrone = typeof data.equippedDrone === "string" ? data.equippedDrone : null;
           const achievements = Array.isArray(data.achievements) ? data.achievements : [];
-          const coins = typeof data.coins === "number" ? data.coins : (parseInt(data.coins) || 0);
+          const balance = typeof data.balance === "number" ? data.balance : (typeof data.coins === "number" ? data.coins : (parseInt(data.balance || data.coins) || 0));
           const highScore = typeof data.highScore === "number" ? data.highScore : (parseInt(data.highScore) || 0);
           
           const upgrades = data.upgrades && typeof data.upgrades === "object" ? {
              ...defaultProfile.upgrades,
              ...data.upgrades
           } : defaultProfile.upgrades;
+
+          const isAdmin = data.isAdmin === true || data.role === "admin";
           
           set({
             profile: {
@@ -484,8 +549,9 @@ export const useGameStore = create<GameState>((set, get) => ({
               ...data,
               id: userId,
               name: data.name || (email ? email.split('@')[0] : "Piloto X"),
-              coins,
+              balance,
               highScore,
+              isAdmin,
               unlockedSkins,
               equippedSkin,
               unlockedShips,
@@ -551,17 +617,24 @@ export const useGameStore = create<GameState>((set, get) => ({
              if (username && email) {
                 await saveRecoveryEmail(username, email, userId);
              }
-          } catch (e: any) {
+          } catch (e: unknown) {
              console.error("ERRO CRITICAL AO CRIAR PERFIL:", e);
              setProfileUpdatedOnce(false); // Reset on failure so it can retry
           }
         }
       }, (err) => {
-        console.error("Profile snapshot error:", err);
-        const { unsubscribeProfile } = get();
+        const error = err as { code?: string; message?: string };
+        console.error("Profile snapshot error:", error);
+        const { unsubscribeProfile, logout } = get();
         if (unsubscribeProfile) {
           unsubscribeProfile();
           set({ unsubscribeProfile: null });
+        }
+
+        // v8.1 PRECISION: Force cleanup and logout on permission-denied (account might be deleted)
+        if (error.code === 'permission-denied') {
+           console.warn("CRITICAL: Permissão negada detectada. Removendo listeners e deslogando...");
+           logout();
         }
       });
 
@@ -632,7 +705,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   claimCheckIn: async () => {
     const { profile, user } = get();
-    if (!user || !profile.id) return;
+    if (!user || !profile?.id) return;
     const today = new Date().toISOString().split('T')[0];
     
     if (profile.lastCheckInDate === today) return; // Already claimed today
@@ -643,7 +716,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     try {
       await updateDoc(doc(db, "users", profile.id), {
-        coins: increment(reward),
+        balance: increment(reward),
         lastCheckInDate: today,
         consecutiveDays: newConsecutive
       });
@@ -654,19 +727,19 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   claimMissionReward: async (missionId) => {
     const { profile, user } = get();
-    if (!user || !profile.id) return;
+    if (!user || !profile?.id) return;
     const mission = profile.dailyMissions.find(m => m.id === missionId);
     
     if (!mission || mission.claimed || mission.progress < mission.target) return;
 
-    // Use a clean update with increment only for coins
+    // Use a clean update with increment only for balance
     const newMissions = profile.dailyMissions.map(m => 
       m.id === missionId ? { ...m, claimed: true } : m
     );
 
     try {
       await updateDoc(doc(db, "users", profile.id), {
-        coins: increment(mission.reward),
+        balance: increment(mission.reward),
         dailyMissions: newMissions
       });
     } catch (error) {
@@ -681,7 +754,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   unlockAchievement: async (achievementId, silent = false) => {
     const { profile, user } = get();
-    if (!user || !profile.id) return;
+    if (!user || !profile?.id) return;
 
     // Check if ALREADY unlocked in Firestore
     const alreadyUnlocked = profile.achievements?.some(a => a.id === achievementId);
@@ -715,7 +788,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         set({ 
           profile: { 
             ...get().profile, 
-            achievements: [...(get().profile.achievements || []), newAchievement]
+            achievements: [...(get().profile?.achievements || []), newAchievement]
           }
         });
       }
@@ -733,12 +806,12 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   checkRetroactiveAchievements: async () => {
     const { profile, isProfileLoaded } = get();
-    if (!isProfileLoaded || !profile.id) return;
+    if (!isProfileLoaded || !profile?.id) return;
 
     const currentIds = profile.achievements?.map(a => a.id) || [];
     
     // Check requirements - we pass silent=true because HUD will monitor the achievements list and trigger celebration automatically
-    if (profile.coins >= 1000000 && !currentIds.includes('SPACE_RICH')) {
+    if (profile.balance >= 1000000 && !currentIds.includes('SPACE_RICH')) {
       await get().unlockAchievement('SPACE_RICH', true);
     }
 
@@ -764,8 +837,10 @@ export const useGameStore = create<GameState>((set, get) => ({
   setNetworkError: (networkError) => set({ networkError }),
   
   logout: async () => {
-    const { unsubscribeProfile, user } = get();
+    const { unsubscribeProfile, unsubscribeChat, unsubscribeClimate } = get();
     if (unsubscribeProfile) unsubscribeProfile();
+    if (unsubscribeChat) unsubscribeChat();
+    if (unsubscribeClimate) unsubscribeClimate();
 
     try {
       await signOut(auth);
@@ -776,6 +851,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       profile: defaultProfile,
       isProfileLoaded: false,
       unsubscribeProfile: null,
+      unsubscribeChat: null,
+      unsubscribeClimate: null,
       screen: "auth"
     });
   },
@@ -809,19 +886,19 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   gainCoins: async (amount) => {
     const { profile, user } = get();
-    if (!user || profile.role !== 'admin' || !profile.id) return; 
+    if (!user || !profile?.isAdmin || !profile?.id) return; 
     try {
       await updateDoc(doc(db, "users", profile.id), {
-        coins: increment(amount)
+        balance: increment(amount)
       });
     } catch (e) {
-      console.error("Error gifting coins", e);
+      console.error("Error gifting balance", e);
     }
   },
 
-  saveMatchResults: async ({ coins, score, enemies = 0, newUnlocks = [] }) => {
+  saveMatchResults: async ({ balance, score, enemies = 0, newUnlocks = [] }) => {
     const { profile, isProfileLoaded, user } = get();
-    if (!user || !isProfileLoaded || !profile.id) return;
+    if (!user || !isProfileLoaded || !profile?.id) return;
 
     try {
       const docRef = doc(db, "users", profile.id);
@@ -833,7 +910,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         let p = m.progress;
         const oldP = p;
         if (m.type === 'meteor') p += enemies;
-        if (m.type === 'coin') p += coins;
+        if (m.type === 'coin') p += balance;
         if (m.type === 'match') p += 1;
         
         const newProgress = Math.min(p, m.target);
@@ -854,7 +931,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
 
       const updates: any = {
-        coins: increment(coins),
+        balance: increment(balance),
         enemiesDestroyed: increment(enemies),
         totalGames: increment(1),
         dailyMissions: updatedMissions
@@ -865,9 +942,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
 
       if (newUnlocks.length > 0) {
-        // Since we don't have arrayUnion imported, we'll do it a bit differently or import it
-        // Actually we have unlockedSkins which is an array. 
-        // For simplicity and safety, we combine with existing and remove duplicates
         const currentSkins = profile.unlockedSkins || ["basic"];
         const combined = Array.from(new Set([...currentSkins, ...newUnlocks]));
         updates.unlockedSkins = combined;
@@ -879,48 +953,30 @@ export const useGameStore = create<GameState>((set, get) => ({
       handleFirestoreError(error, OperationType.WRITE, `users/${profile.id}/match`);
     }
       
-      // Atomic local update: Add coins to profile and clear session coins 
-      // simultaneously. This prevents the HUD from "dipping" while waiting 
-      // for the onSnapshot confirmation.
+      // Atomic local update: Add balance to profile and clear session balance 
       const { profile: currentProfile } = get();
       set({ 
-        currentCoins: 0,
+        currentBalance: 0,
         profile: {
           ...currentProfile,
-          coins: currentProfile.coins + coins,
-          enemiesDestroyed: currentProfile.enemiesDestroyed + enemies,
-          totalGames: currentProfile.totalGames + 1,
-          highScore: Math.max(currentProfile.highScore, score),
-          dailyMissions: (currentProfile.dailyMissions || []).map(m => {
-             if (m.claimed) return m;
-             let p = m.progress;
-             if (m.type === 'meteor') p += enemies;
-             if (m.type === 'coin') p += coins;
-             if (m.type === 'match') p += 1;
-             return { ...m, progress: Math.min(p, m.target) };
-          })
+          balance: (currentProfile?.balance || 0) + balance,
+          enemiesDestroyed: (currentProfile?.enemiesDestroyed || 0) + enemies,
+          totalGames: (currentProfile?.totalGames || 0) + 1,
+          highScore: Math.max(currentProfile?.highScore || 0, score),
+          dailyMissions: updatedMissions
         }
       });
 
-      if (newUnlocks.length > 0) {
-        set({
-          profile: {
-            ...get().profile,
-            unlockedSkins: Array.from(new Set([...(get().profile.unlockedSkins || ["basic"]), ...newUnlocks]))
-          }
-        });
-      }
-
-      // v8.0 ACHIEVEMENT CHECKS
+      // v8.1 ACHIEVEMENT CHECKS
       const finalProfile = get().profile;
-      if (finalProfile.coins >= 1000000) {
+      if (finalProfile.balance >= 1000000) {
         get().unlockAchievement('SPACE_RICH');
       }
       if (finalProfile.enemiesDestroyed >= 500) {
         get().unlockAchievement('ASTEROIDE_HUNTER');
       }
 
-      console.log(`Match results saved atomically: +${coins} coins, ${score} score`);
+      console.log(`Match results saved atomically: +${balance} balance, ${score} score`);
     } catch (error) {
       console.error("Error saving match results", error);
     }
@@ -930,7 +986,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   setSessionUnlocks: (sessionUnlocks) => set({ sessionUnlocks }),
 
   currentScore: 0,
-  currentCoins: 0,
+  currentBalance: 0,
   currentLevel: 1,
   currentLives: 3,
   maxLives: 3,
@@ -1248,7 +1304,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   setCurrentStats: (stats) => set((state) => ({ 
       ...state, 
       ...(stats.score !== undefined && { currentScore: stats.score }),
-      ...(stats.coins !== undefined && { currentCoins: stats.coins }),
+      ...(stats.balance !== undefined && { currentBalance: stats.balance }),
       ...(stats.level !== undefined && { currentLevel: stats.level }),
       ...(stats.lives !== undefined && { currentLives: stats.lives }),
       ...(stats.maxLives !== undefined && { maxLives: stats.maxLives }),
@@ -1259,12 +1315,12 @@ export const useGameStore = create<GameState>((set, get) => ({
   setIsSettingsOpen: (val) => set({ isSettingsOpen: val }),
   setIsAdminOpen: (val) => {
     const { profile, user } = get();
-    if (val && (!user || profile.role !== 'admin')) return;
+    if (val && (!user || !profile?.isAdmin)) return;
     set({ isAdminOpen: val });
   },
   transferCoins: async (targetUserId, amount, message) => {
     const { profile, user } = get();
-    if (!user || !profile.id || profile.coins < amount) throw new Error("Recursos insuficientes");
+    if (!user || !profile?.id || (profile?.balance || 0) < amount) throw new Error("Recursos insuficientes");
     
     try {
       const targetRef = doc(db, "users", targetUserId);
@@ -1273,12 +1329,12 @@ export const useGameStore = create<GameState>((set, get) => ({
 
       // Update current user (sender)
       await updateDoc(doc(db, "users", profile.id), {
-        coins: increment(-amount)
+        balance: increment(-amount)
       });
 
       // Update target user (receiver)
       await updateDoc(targetRef, {
-        coins: increment(amount),
+        balance: increment(amount),
         lastGift: {
           from: profile.name,
           amount,
@@ -1294,7 +1350,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   redeemGiftCode: async (giftCode: string) => {
     const { profile, user } = get();
-    if (!user || !profile.id) throw new Error("Usuário não autenticado");
+    if (!user || !profile?.id) throw new Error("Usuário não autenticado");
 
     const code = giftCode.trim().toUpperCase();
     if (!code) return { success: false, message: "Digite um código válido." };
@@ -1329,13 +1385,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       // 4. Check if single use global (not requested but good to have if needed)
 
       // 5. Apply Rewards
-      const rewardCoins = promoData.rewardCoins || 0;
+      const rewardBalance = promoData.rewardBalance || promoData.rewardCoins || 0;
       const rewardSkins = promoData.rewardSkins || [];
       const rewardInventory = promoData.rewardInventory || {}; // { escudo_manual: 1, ... }
       
       const userRef = doc(db, "users", profile.id);
       const updates: any = {
-        coins: increment(rewardCoins),
+        balance: increment(rewardBalance),
         usedCodes: arrayUnion(code)
       };
 
@@ -1343,7 +1399,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         updates.unlockedSkins = arrayUnion(...rewardSkins);
       }
 
-      // v8.0 - Handle Inventory Items (Shields, Bombs, etc)
+      // Handle Inventory Items (Shields, Bombs, etc)
       if (rewardInventory) {
         Object.entries(rewardInventory).forEach(([item, amount]) => {
           if (typeof amount === 'number') {
@@ -1355,7 +1411,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       // Execute redemption record and reward update
       await setDoc(redemptionRef, {
         redeemedAt: serverTimestamp(),
-        rewardCoins,
+        rewardBalance,
         rewardSkins,
         rewardInventory
       });
@@ -1363,14 +1419,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       await updateDoc(userRef, updates);
 
       let successMsg = "✅ Sucesso!";
-      if (rewardCoins > 0) successMsg += ` +${rewardCoins} Moedas`;
+      if (rewardBalance > 0) successMsg += ` +${rewardBalance} Recursos`;
       if (rewardSkins.length > 0) successMsg += ` +${rewardSkins.length} Skins`;
       if (rewardInventory && Object.keys(rewardInventory).length > 0) successMsg += " +Itens de Inventário";
 
       return { 
         success: true, 
         message: successMsg,
-        reward: rewardCoins 
+        reward: rewardBalance 
       };
 
     } catch (e) {
@@ -1381,33 +1437,33 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   spendCoins: async (amount) => {
     const { profile, user } = get();
-    if (!user || !profile.id || profile.coins < amount) return;
+    if (!user || !profile?.id || (profile?.balance || 0) < amount) return;
     try {
       await updateDoc(doc(db, "users", profile.id), {
-        coins: increment(-amount)
+        balance: increment(-amount)
       });
     } catch (e) {
-      console.error("Error spending coins", e);
+      console.error("Error spending resources", e);
     }
   },
 
   purchaseWeapon: async (weaponId: string, cost: number) => {
     const { profile, user } = get();
-    if (!user || !profile.id || profile.coins < cost) return;
+    if (!user || !profile?.id || (profile?.balance || 0) < cost) return;
     
     try {
       // Optimistic update
       set({
         profile: {
           ...profile,
-          coins: profile.coins - cost,
+          balance: profile.balance - cost,
           unlockedWeapons: Array.from(new Set([...profile.unlockedWeapons, weaponId])),
           equippedWeapon: weaponId
         }
       });
 
       await updateDoc(doc(db, "users", profile.id), {
-        coins: increment(-cost),
+        balance: increment(-cost),
         unlockedWeapons: arrayUnion(weaponId),
         equippedWeapon: weaponId
       });
@@ -1418,7 +1474,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   purchaseUpgrade: async (upgradeId, cost) => {
     const { profile, user } = get();
-    if (!user || !profile.id || profile.coins < cost) return;
+    if (!user || !profile?.id || (profile?.balance || 0) < cost) return;
     const currentLevel = (profile.upgrades as any)[upgradeId] || 1;
     if (currentLevel >= 15) return;
 
@@ -1427,7 +1483,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       set({
         profile: {
           ...profile,
-          coins: profile.coins - cost,
+          balance: profile.balance - cost,
           upgrades: {
             ...profile.upgrades,
             [upgradeId]: currentLevel + 1
@@ -1436,19 +1492,17 @@ export const useGameStore = create<GameState>((set, get) => ({
       });
 
       await updateDoc(doc(db, "users", profile.id), {
-        coins: increment(-cost),
+        balance: increment(-cost),
         [`upgrades.${upgradeId}`]: increment(1)
       });
     } catch (e) {
       console.error("Error purchasing upgrade", e);
-      // Rollback would happen automatically via onSnapshot if we really wanted to be strict,
-      // but usually for small games we just log it.
     }
   },
 
   purchaseSkin: async (skinId, cost) => {
     const { profile, user } = get();
-    if (!user || !profile.id || profile.coins < cost) return;
+    if (!user || !profile?.id || (profile?.balance || 0) < cost) return;
     if (profile.unlockedSkins.includes(skinId)) return;
 
     try {
@@ -1456,13 +1510,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       set({
         profile: {
           ...profile,
-          coins: profile.coins - cost,
+          balance: profile.balance - cost,
           unlockedSkins: Array.from(new Set([...profile.unlockedSkins, skinId]))
         }
       });
 
       await updateDoc(doc(db, "users", profile.id), {
-        coins: increment(-cost),
+        balance: increment(-cost),
         unlockedSkins: arrayUnion(skinId)
       });
     } catch (e) {
@@ -1472,7 +1526,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   purchaseDrone: async (droneId: string, cost: number) => {
     const { profile, user } = get();
-    if (!user || !profile.id || profile.coins < cost) return;
+    if (!user || !profile?.id || (profile?.balance || 0) < cost) return;
     if ((profile.unlockedDrones || []).includes(droneId)) return;
 
     try {
@@ -1480,14 +1534,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       set({
         profile: {
           ...profile,
-          coins: profile.coins - cost,
+          balance: profile.balance - cost,
           unlockedDrones: Array.from(new Set([...(profile.unlockedDrones || []), droneId])),
           equippedDrone: droneId
         }
       });
 
       await updateDoc(doc(db, "users", profile.id), {
-        coins: increment(-cost),
+        balance: increment(-cost),
         unlockedDrones: arrayUnion(droneId),
         equippedDrone: droneId
       });
@@ -1498,7 +1552,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   purchaseInventoryItem: async (itemId, cost) => {
     const { profile, user } = get();
-    if (!user || !profile.id || profile.coins < cost) return;
+    if (!user || !profile?.id || (profile?.balance || 0) < cost) return;
 
     try {
       const currentQty = profile.inventory?.[itemId] || 0;
@@ -1507,7 +1561,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       set({
         profile: {
           ...profile,
-          coins: profile.coins - cost,
+          balance: profile.balance - cost,
           inventory: {
             ...profile.inventory,
             [itemId]: currentQty + 1
@@ -1516,7 +1570,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       });
 
       await updateDoc(doc(db, "users", profile.id), {
-        coins: increment(-cost),
+        balance: increment(-cost),
         [`inventory.${itemId}`]: increment(1)
       });
     } catch (e) {
@@ -1526,7 +1580,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   purchaseShip: async (shipId, cost) => {
     const { profile, user } = get();
-    if (!user || !profile.id || profile.coins < cost) return;
+    if (!user || !profile?.id || (profile?.balance || 0) < cost) return;
     if (profile.unlockedShips.includes(shipId)) return;
 
     try {
@@ -1534,14 +1588,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       set({
         profile: {
           ...profile,
-          coins: profile.coins - cost,
+          balance: profile.balance - cost,
           unlockedShips: Array.from(new Set([...profile.unlockedShips, shipId])),
           equippedShip: shipId
         }
       });
 
       await updateDoc(doc(db, "users", profile.id), {
-        coins: increment(-cost),
+        balance: increment(-cost),
         unlockedShips: arrayUnion(shipId),
         equippedShip: shipId
       });
@@ -1629,20 +1683,20 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   adminSetCoins: async (amount) => {
     const { profile, user } = get();
-    if (!user || !profile.id || profile.role !== 'admin') return;
+    if (!user || !profile?.id || !profile?.isAdmin) return;
     try {
       // Admin is the only one who can set absolute values
       await updateDoc(doc(db, "users", profile.id), {
-        coins: amount
+        balance: amount
       });
     } catch (e) {
-      console.error("Admin Set Coins Error", e);
+      console.error("Admin Set Balance Error", e);
     }
   },
 
   adminUnlockAll: async () => {
     const { profile, user } = get();
-    if (!user || !profile.id || profile.role !== 'admin') return;
+    if (!user || !profile?.id || !profile?.isAdmin) return;
     
     const ALL_SKINS = ["basic", "interceptor", "phantom", "vanguard", "titan", "nebula", "phoenix", "obsidian", "galaxy"];
     const ALL_WEAPONS = ["laser_basic", "triple_shot", "plasma_cannon"];
@@ -1651,10 +1705,67 @@ export const useGameStore = create<GameState>((set, get) => ({
       await updateDoc(doc(db, "users", profile.id), {
         unlockedSkins: ALL_SKINS,
         unlockedWeapons: ALL_WEAPONS,
-        coins: 999999
+        balance: 999999
       });
     } catch (e) {
       console.error("Admin Unlock All Error", e);
+    }
+  },
+
+  adminGrantItem: async (targetId: string, type: string, itemId: string, value?: any) => {
+    const { profile } = get();
+    if (!profile?.isAdmin) return;
+
+    try {
+      const targetRef = doc(db, "users", targetId);
+      const updates: any = {};
+
+      if (type === "ship") updates.unlockedShips = arrayUnion(itemId);
+      else if (type === "weapon") updates.unlockedWeapons = arrayUnion(itemId);
+      else if (type === "drone") updates.unlockedDrones = arrayUnion(itemId);
+      else if (type === "skin") updates.unlockedSkins = arrayUnion(itemId);
+      else if (type === "upgrade") updates[`upgrades.${itemId}`] = value || 15;
+      else if (type === "consumable") updates[`inventory.${itemId}`] = increment(value || 1);
+      else if (type === "balance") updates.balance = increment(value || 0);
+
+      // Add lastGift for real-time notification
+      updates.lastGift = {
+        type,
+        itemId: itemId === "balance" ? "MOEDAS" : itemId,
+        value: value || 1,
+        from: profile.name || "Admin",
+        timestamp: Date.now()
+      };
+
+      await updateDoc(targetRef, updates);
+      console.log(`ADMIN: Item ${itemId} (${type}) concedido para ${targetId}`);
+    } catch (e) {
+      console.error("Admin Grant Item Error", e);
+      throw e;
+    }
+  },
+
+  searchUserByEmail: async (email: string) => {
+    const { profile } = get();
+    if (!profile?.isAdmin) return null;
+
+    try {
+      // Direct email search might be blocked by rules if not searching your own
+      // But for Admins, we should have a collection for this or server-side.
+      // For now, let's try a direct query on recoveryEmails if that exists or user collection
+      // Since we have recoveryEmails from social-actions, let's use that
+      const { collection, query, where, getDocs } = await import("firebase/firestore");
+      const q = query(collection(db, "recoveryEmails"), where("email", "==", email.toLowerCase().trim()), limit(1));
+      const snap = await getDocs(q);
+      
+      if (!snap.empty) {
+        const data = snap.docs[0].data();
+        return { id: data.userId, name: data.username };
+      }
+      return null;
+    } catch (e) {
+      console.error("Search User Error", e);
+      return null;
     }
   },
 

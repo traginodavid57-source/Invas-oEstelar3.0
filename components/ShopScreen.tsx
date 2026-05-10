@@ -141,10 +141,11 @@ export default function ShopScreen() {
   }, [profile.highScore]);
 
   const handleBuyUpgrade = async (id: keyof typeof profile.upgrades, basePrice: number) => {
-    const currentLevel = profile.upgrades[id] || 1;
+    if (!profile) return;
+    const currentLevel = profile.upgrades?.[id] || 1;
     const cost = Math.floor(basePrice * Math.pow(1.55, currentLevel - 1));
 
-    if (profile.coins >= cost && currentLevel < 15) {
+    if ((profile?.balance || 0) >= cost && currentLevel < 15) {
       try {
         await purchaseUpgrade(id, cost);
       } catch (error) {
@@ -154,7 +155,7 @@ export default function ShopScreen() {
   };
 
   const handleBuyConsumable = async (id: keyof PlayerProfile['inventory'], cost: number) => {
-    if (profile.coins >= cost) {
+    if ((profile?.balance || 0) >= cost) {
       try {
         await purchaseInventoryItem(id, cost);
       } catch (error) {
@@ -166,7 +167,7 @@ export default function ShopScreen() {
   const handleBuySkin = async (skin: SkinConfig) => {
     const cost = getDynamicPrice(skin);
     
-    if (profile.coins >= cost && !profile.unlockedSkins.includes(skin.id)) {
+    if ((profile?.balance || 0) >= cost && !profile?.unlockedSkins?.includes(skin.id)) {
       try {
         await purchaseSkin(skin.id, cost);
       } catch (error) {
@@ -196,7 +197,7 @@ export default function ShopScreen() {
   };
 
   const handleBuyWeapon = async (weaponId: string, cost: number) => {
-    if (profile.coins >= cost && !profile.unlockedWeapons.includes(weaponId)) {
+    if ((profile?.balance || 0) >= cost && !profile?.unlockedWeapons?.includes(weaponId)) {
       try {
         await purchaseWeapon(weaponId, cost);
       } catch (error) {
@@ -206,7 +207,7 @@ export default function ShopScreen() {
   };
 
   const handleBuyDrone = async (droneId: string, cost: number) => {
-    if (profile.coins >= cost && !(profile.unlockedDrones || []).includes(droneId)) {
+    if ((profile?.balance || 0) >= cost && !(profile?.unlockedDrones || []).includes(droneId)) {
       try {
         await purchaseDrone(droneId, cost);
       } catch (error) {
@@ -229,7 +230,7 @@ export default function ShopScreen() {
   };
 
   const handleBuyShip = async (shipId: string, cost: number) => {
-    if (profile.coins >= cost && !(profile.unlockedShips || []).includes(shipId)) {
+    if ((profile?.balance || 0) >= cost && !(profile?.unlockedShips || []).includes(shipId)) {
       try {
         await purchaseShip(shipId, cost);
       } catch (error) {
@@ -250,8 +251,8 @@ export default function ShopScreen() {
 
   const renderSkinCard = (skin: SkinConfig, isMasteryTab: boolean) => {
     const cost = getDynamicPrice(skin);
-    const isUnlocked = profile.unlockedSkins.includes(skin.id);
-    const isEquipped = profile.equippedSkin === skin.id;
+    const isUnlocked = profile?.unlockedSkins?.includes(skin.id);
+    const isEquipped = profile?.equippedSkin === skin.id;
     
     let rarityColor = "text-gray-300";
     if(skin.rarity === "Incomum") rarityColor = "text-[#00ffaa]";
@@ -262,10 +263,10 @@ export default function ShopScreen() {
 
     // Mastery specific checks
     const reqScore = skin.masteryPoints || 0;
-    const meetsMastery = profile.highScore >= reqScore;
+    const meetsMastery = (profile?.highScore || 0) >= reqScore;
 
     const actuallyUnlocked = isMasteryTab ? meetsMastery : isUnlocked;
-    const canAfford = isMasteryTab ? meetsMastery : profile.coins >= cost;
+    const canAfford = isMasteryTab ? meetsMastery : (profile?.balance || 0) >= cost;
 
     return (
       <div key={skin.id} className="flex flex-col p-4 rounded-[1.5rem] bg-gradient-to-br from-white/5 to-white/5 border border-white/10 shadow-lg relative overflow-hidden">
@@ -332,7 +333,7 @@ export default function ShopScreen() {
                 {canAfford ? (
                   <>Desbloquear por <Coins className="w-4 h-4 ml-1" /> {cost}</>
                 ) : (
-                  <>Faltam {cost - (profile.coins || 0)} <Coins className="w-4 h-4 text-yellow-500 ml-1" /></>
+                  <>Faltam {cost - (profile?.balance || 0)} <Coins className="w-4 h-4 text-yellow-500 ml-1" /></>
                 )}
               </Button>
             )
@@ -409,11 +410,11 @@ export default function ShopScreen() {
         <div className="flex items-center gap-4">
           <span className="text-xl font-black text-yellow-400 drop-shadow-[0_0_10px_rgba(255,215,0,0.6)] flex items-center gap-2">
             <Coins className="w-5 h-5" />
-            {Number(profile.coins || 0)}
+            {Number(profile?.balance || 0)}
           </span>
           <span className="text-xl font-black text-[#00d2ff] drop-shadow-[0_0_10px_rgba(0,210,255,0.6)] flex items-center gap-2">
             <Trophy className="w-5 h-5" />
-            {Number(profile.highScore || 0)}
+            {Number(profile?.highScore || 0)}
           </span>
         </div>
       </div>
@@ -423,9 +424,9 @@ export default function ShopScreen() {
           {activeTab === "garage" && (
             <motion.div key="garage" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} className="flex flex-col gap-4">
               {SHIPS_CONFIG.map((ship) => {
-                const isOwned = (profile.unlockedShips || []).includes(ship.id);
-                const isEquipped = profile.equippedShip === ship.id;
-                const canAfford = profile.coins >= ship.cost;
+                const isOwned = (profile?.unlockedShips || []).includes(ship.id);
+                const isEquipped = profile?.equippedShip === ship.id;
+                const canAfford = (profile?.balance || 0) >= ship.cost;
 
                 return (
                   <div key={ship.id} className={`flex flex-col p-5 rounded-[1.8rem] bg-gradient-to-br from-white/5 to-white/5 border border-white/10 shadow-lg relative overflow-hidden ${isEquipped ? "ring-2 ring-cyan-400/50" : ""}`}>
@@ -491,7 +492,7 @@ export default function ShopScreen() {
                         {canAfford ? (
                           <>ADQUIRIR POR <Coins className="w-5 h-5" /> {ship.cost.toLocaleString()}</>
                         ) : (
-                          <>FALTAM { (ship.cost - profile.coins).toLocaleString() } <Coins className="w-4 h-4 text-yellow-500" /></>
+                          <>FALTAM { (ship.cost - (profile?.balance || 0)).toLocaleString() } <Coins className="w-4 h-4 text-yellow-500" /></>
                         )}
                       </Button>
                     )}
@@ -504,10 +505,10 @@ export default function ShopScreen() {
           {activeTab === "upgrades" && (
             <motion.div key="upgrades" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} className="flex flex-col gap-4">
               {UPGRADES.map((upg) => {
-                const currentLevel = profile.upgrades[upg.id] || 1;
+                const currentLevel = profile?.upgrades?.[upg.id] || 1;
                 const isMax = currentLevel >= 15;
                 const cost = Math.floor(upg.basePrice * Math.pow(1.55, currentLevel - 1));
-                const canAfford = profile.coins >= cost;
+                const canAfford = (profile?.balance || 0) >= cost;
 
                 return (
                   <div key={upg.id} className={`flex flex-col p-4 rounded-[1.5rem] bg-gradient-to-br from-white/5 to-white/5 border border-white/10 shadow-lg ${upg.glow}`}>
@@ -567,9 +568,9 @@ export default function ShopScreen() {
           {activeTab === "weapons" && (
             <motion.div key="weapons" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} className="flex flex-col gap-4">
               {WEAPONS.map(w => {
-                 const isOwned = profile.unlockedWeapons.includes(w.id);
-                 const isEquipped = profile.equippedWeapon === w.id;
-                 const canAfford = profile.coins >= w.cost;
+                 const isOwned = profile?.unlockedWeapons?.includes(w.id);
+                 const isEquipped = profile?.equippedWeapon === w.id;
+                 const canAfford = (profile?.balance || 0) >= w.cost;
 
                  return (
                     <div key={w.id} className="flex flex-col p-4 rounded-[1.5rem] bg-gradient-to-br from-white/5 to-white/5 border border-white/10 shadow-lg">
@@ -603,7 +604,7 @@ export default function ShopScreen() {
                              {canAfford ? (
                                 <>COMPRAR POR <Coins className="w-4 h-4 ml-2" /> {w.cost}</>
                              ) : (
-                                <>FALTAM {w.cost - (profile.coins || 0)} <Coins className="w-4 h-4 text-yellow-500 ml-2" /></>
+                                <>FALTAM {w.cost - (profile?.balance || 0)} <Coins className="w-4 h-4 text-yellow-500 ml-2" /></>
                              )}
                           </Button>
                        )}
@@ -616,9 +617,9 @@ export default function ShopScreen() {
           {activeTab === "drones" && (
             <motion.div key="drones" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} className="flex flex-col gap-4">
               {DRONES_CONFIG.map(drone => {
-                 const isOwned = (profile.unlockedDrones || []).includes(drone.id);
-                 const isEquipped = profile.equippedDrone === drone.id;
-                 const canAfford = profile.coins >= drone.cost;
+                 const isOwned = (profile?.unlockedDrones || []).includes(drone.id);
+                 const isEquipped = profile?.equippedDrone === drone.id;
+                 const canAfford = (profile?.balance || 0) >= drone.cost;
 
                  return (
                     <div key={drone.id} className="flex flex-col p-4 rounded-[1.5rem] bg-gradient-to-br from-white/5 to-white/5 border border-white/10 shadow-lg relative overflow-hidden">
@@ -653,7 +654,7 @@ export default function ShopScreen() {
                              {canAfford ? (
                                 <>COMPRAR POR <Coins className="w-4 h-4 ml-2" /> {drone.cost}</>
                              ) : (
-                                <>FALTAM {drone.cost - (profile.coins || 0)} <Coins className="w-4 h-4 text-yellow-500 ml-2" /></>
+                                <>FALTAM {drone.cost - (profile?.balance || 0)} <Coins className="w-4 h-4 text-yellow-500 ml-2" /></>
                              )}
                           </Button>
                        )}
@@ -666,8 +667,8 @@ export default function ShopScreen() {
           {activeTab === "consumables" && (
             <motion.div key="consumables" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} className="flex flex-col gap-4">
                {CONSUMABLES.map(item => {
-                  const qty = (profile.inventory as any)?.[item.id] || 0;
-                  const canAfford = profile.coins >= item.cost;
+                  const qty = (profile?.inventory as any)?.[item.id] || 0;
+                  const canAfford = (profile?.balance || 0) >= item.cost;
 
                   return (
                      <div key={item.id} className="flex flex-col p-4 rounded-[1.5rem] bg-gradient-to-br from-white/5 to-white/5 border border-white/10 shadow-lg relative overflow-hidden">
@@ -699,7 +700,7 @@ export default function ShopScreen() {
                            {canAfford ? (
                               <>COMPRAR 1 POR <Coins className="w-4 h-4 ml-2" /> {item.cost}</>
                            ) : (
-                              <>FALTAM {item.cost - (profile.coins || 0)} <Coins className="w-4 h-4 text-yellow-500 ml-2" /></>
+                              <>FALTAM {item.cost - (profile?.balance || 0)} <Coins className="w-4 h-4 text-yellow-500 ml-2" /></>
                            )}
                         </Button>
                      </div>

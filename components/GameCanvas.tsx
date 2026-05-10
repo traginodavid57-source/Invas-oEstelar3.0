@@ -5,6 +5,7 @@ import { useGameStore } from "@/lib/store";
 import { audio } from "@/lib/audio";
 import { SKINS_CONFIG } from "@/lib/skins";
 import { SHIPS_CONFIG } from "@/lib/ships";
+import { GAME_CONFIG } from "@/lib/game-config";
 import { db, auth } from "@/lib/firebase";
 import { assertAuth } from "@/lib/firestore-debug";
 import { doc, onSnapshot, updateDoc, increment, serverTimestamp } from "firebase/firestore";
@@ -1360,9 +1361,10 @@ export default function GameCanvas({ active }: { active: boolean }) {
     };
 
     const adicionarMoedas = (qtd: number) => {
-      s.moedasColetadas += qtd * coinMult;
+      const { coinValue } = GAME_CONFIG;
+      s.moedasColetadas += qtd * coinMult * coinValue;
       audio.playSFX("coin");
-      setCurrentStats({ coins: s.moedasColetadas });
+      setCurrentStats({ balance: s.moedasColetadas });
     };
 
     const adicionarPontos = (qtd: number) => {
@@ -1372,8 +1374,6 @@ export default function GameCanvas({ active }: { active: boolean }) {
       incrementCycleScore(finalQtd);
       setCurrentStats({ score: s.pontuacao, level: s.nivel });
       
-      // Traditional Level Up logic (optional, keeping it for non- BOSS modes or as extra flavor)
-      // but the main speed now comes from cycleScore
       const novoNivel = Math.floor(s.pontuacao / 200) + 1;
       if (novoNivel > s.nivel) {
         s.nivel = novoNivel;
@@ -1420,7 +1420,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
       
       setCurrentStats({
         score: state.pontuacao,
-        coins: finalCoins,
+        balance: finalCoins,
         level: state.nivel,
       });
 
@@ -1482,7 +1482,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
       s.baseHp = 100;
       s.nextRoulette = 10;
       s.pvpSpawnQueue = 0;
-      setCurrentStats({ score: s.pontuacao, coins: 0, level: s.nivel });
+      setCurrentStats({ score: s.pontuacao, balance: 0, level: s.nivel });
       setGameStatus("playing");
       s.velocidadeInimigoBase = 2.5 + (phase - 1) * 0.5;
       s.intervaloTiro = Math.round(fireRateBase * Math.pow(0.85, activeCards.filter(c => c === 'ataque').length));
@@ -1839,7 +1839,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
             criarExplosao(p.x + p.largura / 2, p.y + p.altura / 2, "#3ad1ff");
           } else if (p.tipo === "moeda") {
             audio.playSFX("coin");
-            adicionarMoedas(15);
+            adicionarMoedas(GAME_CONFIG.coinDropValue);
             criarExplosao(p.x + p.largura / 2, p.y + p.altura / 2, "#FFD700");
           }
           s.powerups.splice(i, 1);
@@ -2047,7 +2047,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
                 s.meteoros[i].isCrystal ? "#00ffff" : "#ffaa00",
               );
               s.meteoros.splice(i, 1);
-              adicionarPontos(10);
+              adicionarPontos(GAME_CONFIG.pointsPerMeteor);
 
               if (s.gameMode === "pvp_duel" && multiplayer.sessionId) {
                   // Incrementar fila de spawn do oponente
@@ -2057,7 +2057,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
               }
               if (Math.random() < 0.1) {
                 audio.playSFX("coin");
-                adicionarMoedas(1); // Small chance to drop coin on kill
+                adicionarMoedas(GAME_CONFIG.coinValue); // Use config value for small drop
               }
             }
             break;
@@ -2307,7 +2307,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
                   if (s.aliens[i].hp <= 0) {
                      criarExplosao(s.aliens[i].x + s.aliens[i].largura/2, s.aliens[i].y + s.aliens[i].altura/2, "#ff00ff", 20);
                      s.aliens.splice(i, 1);
-                     adicionarPontos(25);
+                     adicionarPontos(GAME_CONFIG.pointsPerAlien);
                   }
                   break;
                }
@@ -2357,7 +2357,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
                     const winColor = s.bossType === 2 ? "#c084fc" : "#ffD700";
                     criarExplosao(currentBoss.x + currentBoss.largura * 0.5, currentBoss.y + currentBoss.altura * 0.5, winColor, 100);
                     // Victory Reward for Boss Mode
-                    const rewardCoins = s.bossType === 2 ? 50000 : 10000;
+                    const rewardCoins = s.bossType === 2 ? GAME_CONFIG.boss2BonusCoins : GAME_CONFIG.bossBonusCoins;
                     adicionarMoedas(rewardCoins);
                     
                     finalizarPartida(true);
@@ -2367,8 +2367,8 @@ export default function GameCanvas({ active }: { active: boolean }) {
                  const isClassic = gameMode === "classic";
                  if (isBossActive || isClassic) {
                     audio.playSFX("achievement");
-                    const rewardCoins = s.bossType === 2 ? 50000 : 10000;
-                    const rewardScore = isClassic ? 0 : (500 * bossLevel);
+                    const rewardCoins = s.bossType === 2 ? GAME_CONFIG.boss2BonusCoins : GAME_CONFIG.bossBonusCoins;
+                    const rewardScore = isClassic ? 0 : (GAME_CONFIG.bossCompletionReward * bossLevel);
                     
                     // Add coins to current session count
                     s.moedasColetadas += rewardCoins;
@@ -2380,7 +2380,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
                     
                     // Force a store/UI sync
                     setCurrentStats({ 
-                       coins: s.moedasColetadas, 
+                       balance: s.moedasColetadas, 
                        score: s.pontuacao 
                     });
 
@@ -2398,8 +2398,8 @@ export default function GameCanvas({ active }: { active: boolean }) {
                     if (user?.uid) {
                        const userRef = doc(db, "users", user.uid);
                        updateDoc(userRef, {
-                          coins: increment(rewardCoins)
-                       }).catch(e => console.error("Error updating boss coins:", e));
+                          balance: increment(rewardCoins)
+                       }).catch(e => console.error("Error updating boss balance:", e));
                     }
 
                     if (isClassic) {
@@ -2412,7 +2412,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
                        });
                        
                        // Sector Transition Logic
-                       if (s.currentSector === 1 && s.pontuacao >= 10000) {
+                       if (s.currentSector === 1 && s.pontuacao >= GAME_CONFIG.startingScoreSector2) {
                           s.currentSector = 2;
                           useGameStore.getState().setSector(2);
                           audio.playBGM("sector2");
@@ -2454,11 +2454,11 @@ export default function GameCanvas({ active }: { active: boolean }) {
          if (isClassic) s.lastBossSpawnScore = nextBossScore;
          if (isBossMode) s.meteoros = []; // Clear arena for the boss
 
-         const isBoss2 = isClassic && s.pontuacao >= 20000;
+         const isBoss2 = isClassic && s.pontuacao >= GAME_CONFIG.boss2SpawnScore;
          s.bossType = isBoss2 ? 2 : 1;
          s.lastDroneSpawnHp = 1.0;
 
-         const bossLife = isBoss2 ? 5000 : (isClassic ? 5000 : (10000 + (bossLevel - 1) * 5000));
+         const bossLife = isBoss2 ? GAME_CONFIG.bossBaseLife : (isClassic ? GAME_CONFIG.bossBaseLife : (GAME_CONFIG.bossBaseLife * 2 + (bossLevel - 1) * GAME_CONFIG.bossLifeIncrement));
          s.boss = {
            x: canvas.width / 2 - 125,
            y: -250,
@@ -2467,7 +2467,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
            hp: bossLife,
            maxHp: bossLife,
            direcao: 1,
-           velocidade: 3 + (bossLevel - 1) * 1,
+           velocidade: GAME_CONFIG.bossBaseSpeed + (bossLevel - 1) * 1,
            lastShot: 0,
            isDead: false // Local flag for single-shot reward
          };
@@ -2485,7 +2485,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
       // Sync stats to store
       setCurrentStats({
         score: s.pontuacao,
-        coins: s.moedasColetadas,
+        balance: s.moedasColetadas,
         level: s.nivel,
         lives: s.vidas,
         maxLives: maxLives,
@@ -2613,7 +2613,7 @@ export default function GameCanvas({ active }: { active: boolean }) {
 
         s.pontosAcumuladosTempo += dt;
         while (s.pontosAcumuladosTempo >= 1000) {
-          adicionarPontos(1);
+          adicionarPontos(GAME_CONFIG.pointsPerSecond);
           s.pontosAcumuladosTempo -= 1000;
         }
 

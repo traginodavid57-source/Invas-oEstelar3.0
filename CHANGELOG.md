@@ -1,3 +1,53 @@
+# 🎖️ INVASÃO ESTELAR - v8.1 (SECURE LOGOUT FLOW)
+- Implementada desconexão obrigatória de listeners (Chat, Clima, Perfil) no evento de logout.
+- Adicionada verificação de nulidade (if !user) nos callbacks de snapshot para evitar erros de permissão pós-sessão.
+- Estabilização do fluxo de limpeza de estado global no Zustand.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v8.1 (FIREBASE SECURITY & CLEANUP)
+- Corrigido erro de permissão negada após exclusão de conta.
+- Implementada limpeza automática de listeners ativos para documentos inexistentes.
+- Reforçada a estabilidade do fluxo de autenticação e carregamento de perfil.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v8.1 (GIFT DEFINITION FIX)
+- Resolvido erro crítico de ReferenceError (gift is not defined).
+- Implementado estado dinâmico para recebimento de presentes em tempo real.
+- Estabilização do componente GlobalHUD e preservação do layout clássico.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v8.1 (ADMIN GIFTING & REAL-TIME NOTIFICATIONS)
+- Restaurado feedback visual de envio para o Administrador no Painel de Admin.
+- Implementado sistema de notificações "Você Recebeu" em tempo real para os jogadores (Pop-up dourado).
+- Refinada a interface de doação (Moedas com input limpo e Níveis de Upgrade manuais).
+- Design clássico preservado (Menu Principal e Botões Ovais).
+- Sincronização total de variáveis dinâmicas via `GAME_CONFIG`.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v8.1 (ADMIN PRECISION TOOLS)
+- Simplificada interface de doação de moedas no Painel de Admin.
+- Implementada seleção manual de nível para doação de Upgrades.
+- Garantida a persistência do design clássico e variáveis dinâmicas via `GAME_CONFIG`.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v8.1 (REWARD MANAGER & DYNAMIC CONFIG)
+Data: 10 de Maio de 2026
+
+## 🛠️ REFORMA DE LÓGICA E ADMINISTRAÇÃO:
+- **Reward Manager:** Nova seção no Painel de Admin para concessão direta de itens (Naves, Armas, Drones, Upgrades, Skins, Consumíveis e Moedas) com busca de usuários por E-mail ou ID.
+- **Instant Rewards:** Sincronização via Firestore que garante que o usuário receba a doação instantaneamente sem relogar.
+- **Redeem Centric:** Funcionalidade de 'Código de Resgate' movida exclusivamente para o Modal de Ajustes, mantendo o menu principal fiel ao design clássico.
+- **Admin Command Center:** Controles de clima global (Nebulosa, Tempestade, etc.) unificados no `AdminPanel`.
+- **Dynamic Scoring (GAME_CONFIG):** Todos os valores de pontuação e moedas agora são geridos via `GAME_CONFIG` no `GameCanvas`.
+- **Logic Stabilization:** Repadronização de `coins` para `balance` e tratamento de `null profile` em componentes de UI.
+
+---
+
 # 🎖️ INVASÃO ESTELAR - v8.0 (ACHIEVEMENT PERSISTENCE FIX)
 Data: 07 de Maio de 2026
 

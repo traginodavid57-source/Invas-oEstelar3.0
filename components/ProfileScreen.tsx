@@ -343,12 +343,12 @@ export default function ProfileScreen() {
               onClick={() => setShowAvatarSelector(!showAvatarSelector)}
               className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl bg-black/60 flex items-center justify-center shadow-[0_0_30px_rgba(0,210,255,0.15)] border-2 border-white/10 relative overflow-hidden hover:border-[#c084fc]/50 transition-all group"
             >
-               <div className="absolute inset-0 w-full h-full rounded-2xl blur-[20px] opacity-20 pointer-events-none" style={{ backgroundColor: currentSkin.colors.main }} />
-               {isEmoji(profile.avatar) ? (
-                 <div className="text-5xl z-10 group-hover:scale-110 transition-transform">{profile.avatar}</div>
+               <div className="absolute inset-0 w-full h-full rounded-2xl blur-[20px] opacity-20 pointer-events-none" style={{ backgroundColor: currentSkin?.colors?.main || '#00d2ff' }} />
+               {isEmoji(profile?.avatar || '') ? (
+                 <div className="text-5xl z-10 group-hover:scale-110 transition-transform">{profile?.avatar || '👽'}</div>
                ) : (
                  // eslint-disable-next-line @next/next/no-img-element
-                 <img src={profile.avatar} alt="Avatar" className="w-full h-full object-cover z-10 rounded-2xl" />
+                 <img src={profile?.avatar || '👽'} alt="Avatar" className="w-full h-full object-cover z-10 rounded-2xl" />
                )}
                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity z-20 flex items-end justify-center pb-2">
                  <span className="text-[10px] text-white font-black uppercase tracking-widest">Trocar</span>
@@ -422,7 +422,7 @@ export default function ProfileScreen() {
                     variant="secondary"
                     className="py-2 text-xs flex-1"
                     onClick={() => {
-                        setEditedName(profile.name);
+                        setEditedName(profile?.name || "");
                         setIsEditingMode(false);
                     }}
                   >
@@ -434,7 +434,7 @@ export default function ProfileScreen() {
               <div className="flex flex-col">
                 <div className="flex items-center gap-3">
                   <h3 className="text-xl sm:text-2xl font-bold text-white uppercase tracking-wider pl-1">
-                    {profile.name}
+                    {profile?.name}
                   </h3>
                   <button
                     onClick={() => setIsEditingMode(true)}
@@ -446,7 +446,7 @@ export default function ProfileScreen() {
                 {/* UID Section */}
                 <div className="flex items-center gap-2 mt-3 pl-1">
                   <span className="text-[10px] font-mono text-[#00d2ff] opacity-40 truncate max-w-[150px]">
-                    ID: {user?.uid || profile.id}
+                    ID: {user?.uid || profile?.id}
                   </span>
                   <button 
                     onClick={copyToClipboard}
@@ -463,7 +463,7 @@ export default function ProfileScreen() {
                     <div className="flex items-center justify-between ml-1">
                       <div className="flex items-center gap-2">
                         <label className="text-[9px] text-[#00d2ff] font-bold uppercase tracking-[0.2em] opacity-60">E-mail de Recuperação</label>
-                        {profile.isVerified ? (
+                        {profile?.isVerified ? (
                           <span className="text-[8px] bg-[#00ffaa]/20 text-[#00ffaa] px-1.5 py-0.5 rounded-full font-black uppercase tracking-tighter border border-[#00ffaa]/30">Verificado</span>
                         ) : (
                           <span className="text-[8px] bg-red-500/20 text-red-500 px-1.5 py-0.5 rounded-full font-black uppercase tracking-tighter border border-red-500/30">Não Verificado</span>
@@ -605,42 +605,6 @@ export default function ProfileScreen() {
            </Button>
         </div>
 
-        {/* v8.0 Promo Code Section */}
-        <div className="bg-white/5 rounded-2xl p-4 flex flex-col gap-3 border border-white/5 relative overflow-hidden pointer-events-auto">
-           <div className="flex items-center gap-3">
-              <Trophy className="w-5 h-5 text-yellow-500" />
-              <div className="flex flex-col">
-                 <h4 className="text-sm font-bold text-white uppercase tracking-wider">Código de Resgate</h4>
-                 <p className="text-[10px] text-[#9aaec2] uppercase tracking-widest font-mono opacity-60">Resgate recompensas da v8.0.</p>
-              </div>
-           </div>
-           <div className="flex gap-2">
-              <input 
-                type="text" 
-                value={promoCodeInput}
-                onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())}
-                placeholder="EX: BEMVINDO2026"
-                className="flex-1 bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 text-white outline-none focus:border-yellow-500/50 transition-all font-mono text-xs"
-              />
-              <button 
-                onClick={handleRedeemPromo}
-                disabled={isRedeeming || !promoCodeInput.trim()}
-                className="px-4 py-2 bg-yellow-500/20 text-yellow-500 border border-yellow-500/30 rounded-xl font-black uppercase text-[10px] tracking-widest hover:bg-yellow-500/40 transition-all disabled:opacity-50"
-              >
-                {isRedeeming ? "..." : "RESGATAR"}
-              </button>
-           </div>
-           {redeemFeedback && (
-             <motion.p 
-               initial={{ opacity: 0, y: 5 }}
-               animate={{ opacity: 1, y: 0 }}
-               className={`text-[9px] font-bold uppercase tracking-widest text-center mt-1 ${redeemFeedback.type === 'success' ? 'text-[#00ffaa]' : 'text-red-400'}`}
-             >
-               {redeemFeedback.message}
-             </motion.p>
-           )}
-        </div>
-
         {/* Stats */}
         <div className="grid grid-cols-2 gap-4">
           <div className="bg-white/5 rounded-2xl p-4 flex flex-col items-center justify-center border border-white/5">
@@ -649,7 +613,7 @@ export default function ProfileScreen() {
               Recorde
             </span>
             <span className="text-xl font-bold text-white drop-shadow-[0_0_8px_rgba(255,255,255,0.5)]">
-              {profile.highScore || 0}
+              {profile?.highScore || 0}
             </span>
           </div>
           <div className="bg-white/5 rounded-2xl p-4 flex flex-col items-center justify-center border border-white/5">
@@ -658,7 +622,7 @@ export default function ProfileScreen() {
               Partidas
             </span>
             <span className="text-xl font-bold text-white drop-shadow-[0_0_8px_rgba(0,210,255,0.5)]">
-              {profile.totalGames || 0}
+              {profile?.totalGames || 0}
             </span>
           </div>
           <div className="bg-white/5 rounded-2xl p-4 flex flex-col items-center justify-center border border-white/5 col-span-2">
@@ -667,45 +631,14 @@ export default function ProfileScreen() {
               Inimigos Destruídos
             </span>
             <span className="text-xl font-bold text-white drop-shadow-[0_0_8px_rgba(255,68,68,0.5)]">
-              {profile.enemiesDestroyed || 0}
+              {profile?.enemiesDestroyed || 0}
             </span>
           </div>
         </div>
 
-        {/* ADMIN CLIMATE CONTROL */}
-        {(auth.currentUser?.uid === "HstD4V9xUPMeG0oAonFzW2fEsqg2" || profile.role === "admin") && (
-          <div className="bg-red-500/10 border border-red-500/20 rounded-2xl p-4 flex flex-col gap-3">
-             <div className="flex items-center gap-3">
-                <CloudLightning className="w-5 h-5 text-red-500" />
-                <div className="flex flex-col">
-                   <h4 className="text-sm font-bold text-white uppercase tracking-wider">Controle Climático (Admin)</h4>
-                   <p className="text-[10px] text-[#9aaec2] uppercase tracking-widest">Dispare eventos globais para todos jogadores.</p>
-                </div>
-             </div>
-             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <Button 
-                   onClick={() => triggerGlobalEvent("solar_storm")}
-                   variant="secondary" 
-                   className="py-2 text-[10px] font-black tracking-widest border-orange-500/30 text-orange-500"
-                >
-                   Tempestade Solar
-                </Button>
-                <Button 
-                   onClick={() => triggerGlobalEvent("gravity_anomaly")}
-                   variant="secondary" 
-                   className="py-2 text-[10px] font-black tracking-widest border-purple-500/30 text-purple-500"
-                >
-                   Anomalia Grav.
-                </Button>
-                <Button 
-                   onClick={() => triggerGlobalEvent(null)}
-                   variant="secondary" 
-                   className="py-2 text-[10px] font-black tracking-widest border-red-500/30 text-red-500"
-                >
-                   Limpar Clima
-                </Button>
-             </div>
-          </div>
+        {/* Admin note */}
+        {profile?.isAdmin && (
+           <p className="text-[9px] text-[#c084fc] font-bold uppercase text-center opacity-60">Status: Administrador do Comando Central</p>
         )}
 
         <Button onClick={() => logout()} variant="secondary" className="mt-4">

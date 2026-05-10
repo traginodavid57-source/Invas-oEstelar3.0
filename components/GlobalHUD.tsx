@@ -12,6 +12,7 @@ import {
   Target,
   Globe,
   Briefcase,
+  Gift,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { useState, useEffect } from "react";
@@ -35,7 +36,7 @@ export default function GlobalHUD() {
     profile,
     screen,
     currentScore,
-    currentCoins,
+    currentBalance,
     currentLevel,
     currentLives,
     maxLives,
@@ -144,15 +145,14 @@ export default function GlobalHUD() {
     }
   }, [showAchievementAlert, setShowAchievementAlert]);
 
-  const gift = useGameStore(s => s.lastGift);
-  const setLastGift = useGameStore(s => s.setLastGift);
+  const [gift, setGift] = useState<{ type: string; amount: string | number; sender: string } | null>(null);
 
   const [showAdminAuth, setShowAdminAuth] = useState(false);
   const [adminPassword, setAdminPassword] = useState("");
   const [authError, setAuthError] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [showClimateAlert, setShowClimateAlert] = useState(false);
-  
+
   useEffect(() => {
     setMounted(true);
   }, []);
@@ -167,13 +167,29 @@ export default function GlobalHUD() {
       setShowClimateAlert(false);
     }
   }, [activeEvent]);
-
+  
+  // v8.1 Real-time Gift Listener
   useEffect(() => {
-    if (gift && gift.timestamp) {
-      const msg = `${gift.from || 'Um piloto'} te enviou ${gift.amount} moedas!\n\nMotivo: ${gift.message || "Presente Estelar"}`;
-      window.alert(msg);
+    if (profile?.lastGift) {
+      const lastSeen = localStorage.getItem('last_gift_ts');
+      if (!lastSeen || Number(lastSeen) < profile.lastGift.timestamp) {
+        setGift({
+           type: profile.lastGift.type,
+           amount: profile.lastGift.type === 'balance' ? profile.lastGift.value : profile.lastGift.itemId,
+           sender: profile.lastGift.from
+        });
+        localStorage.setItem('last_gift_ts', profile.lastGift.timestamp.toString());
+        
+        // Import and play sfx
+        import("@/lib/audio").then(({ audio }) => {
+          audio.playSFX('achievement');
+        });
+
+        // Auto close after 8 seconds
+        setTimeout(() => setGift(null), 8000);
+      }
     }
-  }, [gift]);
+  }, [profile?.lastGift]);
 
   const handleAdminAuth = () => {
     if (adminPassword === "estelar2024") {
@@ -289,35 +305,43 @@ export default function GlobalHUD() {
         )}
       </AnimatePresence>
 
-      {/* Gift Notification Modal */}
+      {/* Gift Notification Modal - v8.1 PRECISION */}
       <AnimatePresence>
         {gift && (
           <motion.div
             initial={{ opacity: 0, scale: 0.9, y: 50 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.9, y: 50 }}
-            className="fixed inset-0 z-[200] flex items-center justify-center p-6 bg-black/40 backdrop-blur-sm"
+            className="fixed inset-0 z-[200] flex items-center justify-center p-6 bg-black/60 backdrop-blur-sm"
           >
-            <div className="glass-panel p-8 rounded-[2rem] border-2 border-yellow-500/50 shadow-[0_0_50px_rgba(255,215,0,0.3)] max-w-sm w-full text-center flex flex-col items-center gap-4">
-              <div className="w-16 h-16 rounded-full bg-yellow-500/20 flex items-center justify-center mb-2">
-                <Coins className="w-8 h-8 text-yellow-500 animate-bounce" />
+            <div className="glass-panel p-8 rounded-[2rem] border-2 border-yellow-500/50 shadow-[0_0_50px_rgba(255,215,0,0.3)] max-w-sm w-full text-center flex flex-col items-center gap-4 relative overflow-hidden">
+               {/* Decorative backdrop */}
+              <div className="absolute inset-0 bg-gradient-to-t from-yellow-500/5 to-transparent animate-pulse" />
+              
+              <div className="w-16 h-16 rounded-full bg-yellow-500/20 flex items-center justify-center mb-2 animate-bounce">
+                <Gift className="w-8 h-8 text-yellow-500" />
               </div>
-              <h2 className="text-2xl font-black text-white uppercase tracking-tighter">
-                Você recebeu recursos!
-              </h2>
-              {gift.from && (
-                <span className="text-[10px] text-yellow-500 font-bold uppercase tracking-widest -mt-2">
-                  Enviado por: {gift.from}
+
+              <div className="flex flex-col gap-1">
+                <h2 className="text-xl font-black text-white uppercase tracking-tighter">
+                  VOCÊ RECEBEU UM PRESENTE!
+                </h2>
+                <span className="text-[9px] text-yellow-500 font-black uppercase tracking-[0.2em] opacity-80">
+                  RECOMPENSA DE ADMINISTRAÇÃO
                 </span>
-              )}
-              <div className="text-4xl font-black text-[#00ffaa] drop-shadow-[0_0_10px_rgba(0,255,170,0.5)]">
-                +{gift.amount}
               </div>
-              <p className="text-white/60 text-sm italic py-4 border-y border-white/10 w-full">
-                &quot;{gift.message}&quot;
-              </p>
-              <Button variant="primary" className="w-full mt-4" onClick={() => setLastGift(null)}>
-                AGRADECER
+
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-6 w-full flex flex-col gap-1 items-center">
+                <span className="text-3xl font-black text-[#00ffaa] drop-shadow-[0_0_15px_rgba(0,255,170,0.4)] uppercase">
+                   {gift.type === 'balance' ? `${gift.amount} MOEDAS` : String(gift.amount).toUpperCase()}
+                </span>
+                <span className="text-[10px] text-white/50 font-bold uppercase tracking-widest mt-1">
+                   ENVIADO POR: {gift.sender || "SISTEMA"}
+                </span>
+              </div>
+
+              <Button variant="primary" className="w-full mt-4 font-black tracking-widest text-[10px]" onClick={() => setGift(null)}>
+                OBRIGADO!
               </Button>
             </div>
           </motion.div>
@@ -394,7 +418,7 @@ export default function GlobalHUD() {
                 <div className="flex flex-col">
                    <div className="flex items-center gap-1.5">
                      <Coins className="w-3.5 h-3.5 text-[#facc15]" />
-                     <span className="text-white text-sm font-bold font-mono">{Number(profile.coins || 0) + Number(currentCoins || 0)}</span>
+                     <span className="text-white text-sm font-bold font-mono">{Number(profile?.balance || 0) + Number(currentBalance || 0)}</span>
                    </div>
                    <span className="text-[8px] text-white/40 uppercase tracking-widest font-bold">Moedas</span>
                 </div>
@@ -828,7 +852,7 @@ export default function GlobalHUD() {
                   <span className="text-xs text-white/40 font-mono tracking-widest flex items-center gap-2">
                     <Globe className="w-3 h-3 text-[#00ffaa]" /> Firebase Integrado
                   </span>
-                      {profile.role === 'admin' && (
+                      {profile?.isAdmin && (
                         <button
                            onClick={() => {
                              setIsSettingsOpen(false);
@@ -934,64 +958,6 @@ export default function GlobalHUD() {
               <AdminPanel />
 
               <div className="flex flex-col gap-8">
-                 {/* NOVA SEÇÃO: TRANSFERIR MOEDAS */}
-                 <div className="flex flex-col gap-2 bg-red-500/10 p-4 rounded-2xl border border-red-500/20">
-                    <h3 className="text-white/70 text-[10px] uppercase font-bold tracking-widest font-orbitron mb-2">Enviar Recursos (Global)</h3>
-                    <input 
-                      id="targetPlayerId"
-                      placeholder="ID do Piloto Destino" 
-                      className="bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-white text-xs w-full focus:outline-none"
-                    />
-                    <input 
-                      id="coinAmount"
-                      type="number"
-                      placeholder="Quantidade de Moedas" 
-                      className="bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-white text-xs w-full mt-2 focus:outline-none"
-                    />
-                    <input 
-                      id="transferReason"
-                      placeholder="Motivo ou Mensagem" 
-                      className="bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-white text-xs w-full mt-2 focus:outline-none"
-                    />
-                    <Button variant="danger" className="text-[10px] py-2 mt-4" onClick={async () => {
-                      const idEl = document.getElementById('targetPlayerId') as HTMLInputElement;
-                      const amtEl = document.getElementById('coinAmount') as HTMLInputElement;
-                      const msgEl = document.getElementById('transferReason') as HTMLInputElement;
-                      const id = idEl.value.trim();
-                      const amt = parseInt(amtEl.value);
-                      const msg = msgEl.value.trim() || "Presente Estelar";
-
-                      if (id && amt > 0) {
-                        try {
-                           if (!assertAuth("GlobalHUD admin gift")) return;
-                           const targetRef = doc(db, "users", id);
-                           const targetSnap = await getDoc(targetRef);
-                           if (!targetSnap.exists()) {
-                             alert("Piloto não encontrado!");
-                             return;
-                           }
-                           await updateDoc(targetRef, {
-                             coins: increment(amt),
-                             lastGift: {
-                               from: profile.name + " (Admin)",
-                               amount: amt,
-                               message: msg,
-                               timestamp: Date.now()
-                             }
-                           });
-                           alert(`Sucesso! ${amt} moedas enviadas para o piloto ${id}.`);
-                           idEl.value = "";
-                           amtEl.value = "";
-                           msgEl.value = "";
-                        } catch (e) {
-                           alert("Erro ao transferir moedas.");
-                        }
-                      }
-                    }}>
-                      EXECUTAR TRANSFERÊNCIA
-                    </Button>
-                 </div>
-                 
                  <div className="flex flex-col gap-2">
                     <h3 className="text-white/50 text-xs uppercase tracking-widest font-bold font-orbitron mb-2">Controles Pessoais</h3>
                     <Button variant="secondary" onClick={() => gainCoins(1000)}>
@@ -1141,6 +1107,7 @@ export default function GlobalHUD() {
           </div>
         )}
       </AnimatePresence>
+
     </>
   );
 }

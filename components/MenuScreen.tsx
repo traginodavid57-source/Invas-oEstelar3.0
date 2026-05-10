@@ -183,7 +183,7 @@ export default function MenuScreen() {
           <div className="flex items-center gap-2 mt-0.5">
             <span className="text-white text-xs font-bold flex items-center gap-1 drop-shadow-[0_0_8px_rgba(255,215,0,0.8)]">
               <Coins className="w-3 h-3 text-yellow-500" />
-              {Number(profile.coins || 0)}
+              {Number(profile?.balance || 0)}
             </span>
           </div>
         </div>
@@ -685,8 +685,8 @@ export default function MenuScreen() {
                         className="bg-black/60 border border-white/10 rounded-xl px-4 py-3 text-white text-center font-black text-2xl focus:outline-none focus:border-yellow-500/50"
                         />
                         <div className="flex justify-between text-[8px] text-white/30 uppercase mt-1">
-                        <span>Saldo: {profile.coins} Moedas</span>
-                        <span className={giftAmount > profile.coins ? "text-red-500" : ""}>Restante: {profile.coins - giftAmount}</span>
+                        <span>Saldo: {profile?.balance || 0} Moedas</span>
+                        <span className={giftAmount > (profile?.balance || 0) ? "text-red-500" : ""}>Restante: {(profile?.balance || 0) - giftAmount}</span>
                         </div>
                     </div>
 
@@ -708,7 +708,7 @@ export default function MenuScreen() {
                             variant="primary" 
                             className="flex-1 bg-yellow-500 text-black hover:bg-yellow-400"
                             onClick={handleSendGift}
-                            disabled={giftAmount <= 0 || giftAmount > profile.coins}
+                            disabled={giftAmount <= 0 || giftAmount > (profile?.balance || 0)}
                         >
                         ENVIAR
                         </Button>
