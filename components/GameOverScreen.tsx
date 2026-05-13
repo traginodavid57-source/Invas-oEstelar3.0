@@ -21,7 +21,10 @@ import { assertAuth } from "@/lib/firestore-debug";
 import { SKINS_CONFIG } from "@/lib/skins";
 
 export default function GameOverScreen() {
-  const { setScreen, currentScore, profile, updateProfile, sessionUnlocks, user, isAuthReady } = useGameStore();
+  const { 
+    setScreen, currentScore, profile, updateProfile, sessionUnlocks, user, isAuthReady,
+    hasLevelUpPending, setHasLevelUpPending, setIsLevelUpModalOpen, lastLevelUpRewards 
+  } = useGameStore();
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const isNewRecord = currentScore > profile.highScore;
@@ -72,8 +75,16 @@ export default function GameOverScreen() {
     if (isAuthReady && user?.uid) {
       saveToLeaderboard();
     }
+
+    // Trigger Level Up Modal if pending (HOTFIX v8.2)
+    if (hasLevelUpPending && lastLevelUpRewards) {
+      setTimeout(() => {
+        setIsLevelUpModalOpen(true);
+        setHasLevelUpPending(false);
+      }, 1500); 
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.uid, isAuthReady]);
+  }, [user?.uid, isAuthReady, hasLevelUpPending]);
 
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center p-6 z-40 bg-black/60 backdrop-blur-sm">

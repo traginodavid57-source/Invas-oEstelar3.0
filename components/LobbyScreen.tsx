@@ -1,6 +1,7 @@
 "use client";
 
 import { useGameStore } from "@/lib/store";
+import { getRankTitle, isVeteran } from "@/lib/ranks";
 import Button from "@/components/ui/Button";
 import { motion, AnimatePresence } from "motion/react";
 import { Users, X, Loader2, Play, User as UserIcon, Globe, Lock } from "lucide-react";
@@ -14,8 +15,8 @@ export default function LobbyScreen() {
     roomCode, isHost, roomStatus, leaveRoom, startGameFromLobby, profile, user, isAuthReady 
   } = useGameStore();
 
-  const [guestInfo, setGuestInfo] = useState<{name: string, avatar: string} | null>(null);
-  const [hostInfo, setHostInfo] = useState<{name: string, avatar: string} | null>(null);
+  const [guestInfo, setGuestInfo] = useState<{name: string, avatar: string, score: number, matches: number} | null>(null);
+  const [hostInfo, setHostInfo] = useState<{name: string, avatar: string, score: number, matches: number} | null>(null);
   const [isPublic, setIsPublic] = useState(false);
 
   useEffect(() => {
@@ -32,11 +33,21 @@ export default function LobbyScreen() {
       if (snap.exists()) {
         const data = snap.data();
         if (data.guestId) {
-          setGuestInfo({ name: data.guestName, avatar: data.guestAvatar });
+          setGuestInfo({ 
+             name: data.guestName, 
+             avatar: data.guestAvatar, 
+             score: data.guestHighScore || 0, 
+             matches: data.guestMatches || 0 
+          });
         } else {
           setGuestInfo(null);
         }
-        setHostInfo({ name: data.hostName, avatar: data.hostAvatar });
+        setHostInfo({ 
+           name: data.hostName, 
+           avatar: data.hostAvatar, 
+           score: data.hostHighScore || 0, 
+           matches: data.hostMatches || 0 
+        });
         setIsPublic(!!data.isPublic);
       }
     }, (err) => {
@@ -100,6 +111,12 @@ export default function LobbyScreen() {
                     <span className="text-[8px] font-black text-purple-400 uppercase">Host</span>
                 </div>
                 <div className="w-16 h-16 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-3xl shadow-inner overflow-hidden relative">
+                    {/* Veteran Star */}
+                    {isVeteran(hostInfo?.matches || profile.totalGames || 0) && (
+                        <div className="absolute top-0 right-0 z-20 bg-yellow-500 rounded-full w-4 h-4 flex items-center justify-center border border-black shadow-lg">
+                           <span className="text-[8px]">⭐</span>
+                        </div>
+                    )}
                     {isEmoji(hostInfo?.avatar || profile.avatar) ? (
                         <span className="relative z-10">{hostInfo?.avatar || profile.avatar || "👨‍🚀"}</span>
                     ) : (
@@ -118,6 +135,9 @@ export default function LobbyScreen() {
                 <span className="text-xs font-bold text-white truncate w-full text-center">
                     {hostInfo?.name || profile.name}
                 </span>
+                <span className="text-[8px] font-bold text-white/40 uppercase tracking-widest -mt-2">
+                    {getRankTitle(hostInfo?.score || profile.highScore || 0)}
+                </span>
                 <div className="flex items-center gap-1">
                     <span className="w-1.5 h-1.5 bg-[#00ffaa] rounded-full" />
                     <span className="text-[8px] font-bold text-[#00ffaa] uppercase">Online</span>
@@ -134,6 +154,11 @@ export default function LobbyScreen() {
                             <span className="text-[8px] font-black text-[#00ffaa] uppercase">Guest</span>
                         </div>
                         <div className="w-16 h-16 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-3xl shadow-inner overflow-hidden relative">
+                            {isVeteran(guestInfo.matches) && (
+                                <div className="absolute top-0 right-0 z-20 bg-yellow-500 rounded-full w-4 h-4 flex items-center justify-center border border-black shadow-lg">
+                                   <span className="text-[8px]">⭐</span>
+                                </div>
+                            )}
                             {isEmoji(guestInfo.avatar) ? (
                                 <span className="relative z-10">{guestInfo.avatar}</span>
                             ) : (
@@ -151,6 +176,9 @@ export default function LobbyScreen() {
                         </div>
                         <span className="text-xs font-bold text-white truncate w-full text-center">
                             {guestInfo.name}
+                        </span>
+                        <span className="text-[8px] font-bold text-white/40 uppercase tracking-widest -mt-2">
+                            {getRankTitle(guestInfo.score)}
                         </span>
                         <div className="flex items-center gap-1">
                             <span className="w-1.5 h-1.5 bg-[#00ffaa] rounded-full" />

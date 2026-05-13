@@ -4,6 +4,7 @@ import { assertAuth, handleFirestoreError, OperationType } from "./firestore-deb
 import { doc, getDoc, setDoc, updateDoc, onSnapshot, increment, arrayUnion, deleteField, serverTimestamp, collection, addDoc, query, orderBy, limit } from "firebase/firestore";
 import { signOut, linkWithCredential, EmailAuthProvider, User, onAuthStateChanged } from "firebase/auth";
 import { saveRecoveryEmail } from "./social-actions";
+import { calculateXP, calculateLevel, MILESTONES_REWARDS } from "./milestones";
 import emailjs from "@emailjs/browser";
 
 export type Screen =
@@ -47,9 +48,16 @@ export interface PlayerProfile {
   name: string;
   avatar: string;
   highScore: number;
-  totalGames: number;
-  enemiesDestroyed: number;
+  enemiesKilled: number;
   balance: number;
+  playedMatches: number;
+  totalGames: number;
+  lastLevelClaimed: number;
+  lastLevelSeen: number;
+  unlockedTrailColors: string[];
+  unlockedBulletColors: string[];
+  equippedTrailColor: string | null;
+  equippedBulletColor: string | null;
   role: "player" | "admin";
   isAdmin: boolean;
   unlockedSkins: string[];
@@ -105,8 +113,15 @@ export const defaultProfile: PlayerProfile = {
   avatar: "👨‍🚀",
   highScore: 0,
   totalGames: 0,
-  enemiesDestroyed: 0,
+  playedMatches: 0,
+  enemiesKilled: 0,
   balance: 0,
+  lastLevelClaimed: 0,
+  lastLevelSeen: 1,
+  unlockedTrailColors: [],
+  unlockedBulletColors: [],
+  equippedTrailColor: null,
+  equippedBulletColor: null,
   role: "player",
   isAdmin: false,
   unlockedSkins: ["basic"],
@@ -171,6 +186,7 @@ interface GameState {
   claimCheckIn: () => Promise<void>;
   claimMissionReward: (missionId: string) => Promise<void>;
   gainCoins: (amount: number) => Promise<void>;
+  checkRealTimeLevelUp: (enemies: number) => Promise<void>;
   showMissionAlert: string | null;
   setShowMissionAlert: (val: string | null) => void;
   showAchievementAlert: Achievement | null;
@@ -179,6 +195,13 @@ interface GameState {
   checkRetroactiveAchievements: () => Promise<void>;
   isRewardsModalOpen: boolean;
   setIsRewardsModalOpen: (val: boolean) => void;
+  isGloryTrailOpen: boolean;
+  setIsGloryTrailOpen: (val: boolean) => void;
+  isLevelUpModalOpen: boolean;
+  setIsLevelUpModalOpen: (val: boolean) => void;
+  hasLevelUpPending: boolean;
+  setHasLevelUpPending: (val: boolean) => void;
+  lastLevelUpRewards: { level: number; coins: number; item: string; exclusive?: string } | null;
   rewardsTab: "checkin" | "missions";
   setRewardsTab: (tab: "checkin" | "missions") => void;
   saveMatchResults: (stats: { 
@@ -194,6 +217,7 @@ interface GameState {
   currentScore: number;
   currentBalance: number;
   currentLevel: number;
+  currentEnemies: number;
   currentLives: number;
   maxLives: number;
   isShieldActive: boolean;
@@ -307,6 +331,8 @@ interface GameState {
   adminSetCoins: (amount: number) => Promise<void>;
   adminUnlockAll: () => Promise<void>;
   adminGrantItem: (targetId: string, type: string, itemId: string, value?: any) => Promise<void>;
+  adminSetLevel: (targetId: string, level: number) => Promise<void>;
+  adminSetWeather: (event: string | null) => Promise<void>;
   searchUserByEmail: (email: string) => Promise<{ id: string, name: string } | null>;
   convertAnonymousAccount: (username: string, password: string, recoveryEmail?: string) => Promise<void>;
   sendVerificationEmail: (userData: string | { recoveryEmail: string }) => Promise<void>;
@@ -505,7 +531,6 @@ export const useGameStore = create<GameState>((set, get) => ({
     
     if (!assertAuth("store loadProfileWithId")) return;
 
-    // Total Guard: Ensure auth is ready, user exists and matches the ID
     if (!isAuthReady || !user || user.uid !== userId) {
       console.warn("DEBUG: Abortando loadProfile - Auth não sincronizado", { isAuthReady, uid: user?.uid, target: userId });
       return;
@@ -515,84 +540,94 @@ export const useGameStore = create<GameState>((set, get) => ({
       console.log("DEBUG: Iniciando listener Profile para UID:", userId);
       const docRef = doc(db, "users", userId);
       
-      // Setup Real-time listener
       const unsub = onSnapshot(docRef, async (docSnap) => {
-    const { user: currentUser } = get();
+        const { user: currentUser } = get();
         if (!currentUser || currentUser.uid !== userId) return;
         
         if (docSnap.exists()) {
-          const data = docSnap.data();
-          if (!data) return;
+          try {
+            const data = docSnap.data();
+            if (!data) return;
 
-          const unlockedSkins = Array.isArray(data.unlockedSkins) ? data.unlockedSkins : ["basic"];
-          const equippedSkin = typeof data.equippedSkin === "string" ? data.equippedSkin : "basic";
-          const unlockedShips = Array.isArray(data.unlockedShips) ? data.unlockedShips : ["interceptor"];
-          const equippedShip = typeof data.equippedShip === "string" ? data.equippedShip : "interceptor";
-          const unlockedWeapons = Array.isArray(data.unlockedWeapons) ? data.unlockedWeapons : ["laser_basic"];
-          const equippedWeapon = typeof data.equippedWeapon === "string" ? data.equippedWeapon : "laser_basic";
-          const unlockedDrones = Array.isArray(data.unlockedDrones) ? data.unlockedDrones : [];
-          const equippedDrone = typeof data.equippedDrone === "string" ? data.equippedDrone : null;
-          const achievements = Array.isArray(data.achievements) ? data.achievements : [];
-          const balance = typeof data.balance === "number" ? data.balance : (typeof data.coins === "number" ? data.coins : (parseInt(data.balance || data.coins) || 0));
-          const highScore = typeof data.highScore === "number" ? data.highScore : (parseInt(data.highScore) || 0);
-          
-          const upgrades = data.upgrades && typeof data.upgrades === "object" ? {
-             ...defaultProfile.upgrades,
-             ...data.upgrades
-          } : defaultProfile.upgrades;
+            const unlockedSkins = Array.isArray(data.unlockedSkins) ? data.unlockedSkins : ["basic"];
+            const equippedSkin = typeof data.equippedSkin === "string" ? data.equippedSkin : "basic";
+            const unlockedShips = Array.isArray(data.unlockedShips) ? data.unlockedShips : ["interceptor"];
+            const equippedShip = typeof data.equippedShip === "string" ? data.equippedShip : "interceptor";
+            const unlockedWeapons = Array.isArray(data.unlockedWeapons) ? data.unlockedWeapons : ["laser_basic"];
+            const equippedWeapon = typeof data.equippedWeapon === "string" ? data.equippedWeapon : "laser_basic";
+            const unlockedDrones = Array.isArray(data.unlockedDrones) ? data.unlockedDrones : [];
+            const equippedDrone = typeof data.equippedDrone === "string" ? data.equippedDrone : null;
+            const achievements = Array.isArray(data.achievements) ? data.achievements : [];
+          const balance = typeof data.balance === "number" ? data.balance : (typeof data.coins === "number" ? data.coins : 0);
+          const highScore = typeof data.highScore === "number" ? data.highScore : 0;
+          const playedMatches = typeof data.playedMatches === "number" ? data.playedMatches : (data.totalGames || 0);
+          const enemiesKilled = typeof data.enemiesKilled === "number" ? data.enemiesKilled : (data.enemiesDestroyed || 0);
+          const lastLevelSeen = typeof data.lastLevelSeen === "number" ? data.lastLevelSeen : 1;
 
-          const isAdmin = data.isAdmin === true || data.role === "admin";
-          
-          set({
-            profile: {
-              ...defaultProfile,
-              ...data,
-              id: userId,
-              name: data.name || (email ? email.split('@')[0] : "Piloto X"),
-              balance,
-              highScore,
-              isAdmin,
-              unlockedSkins,
-              equippedSkin,
-              unlockedShips,
-              equippedShip,
-              unlockedWeapons,
-              equippedWeapon,
-              unlockedDrones,
-              equippedDrone,
-              upgrades,
-              recoveryEmail: data.recoveryEmail || "",
-              isVerified: data.isVerified || false,
-              usedCodes: data.usedCodes || [],
-              inventory: data.inventory || { escudo_manual: 0, bomba_limpeza: 0, super_tiro: 0 },
-              unlockedSectors: data.unlockedSectors || ["Asteroides"],
-              lastSector: data.lastSector || "Asteroides",
-              achievements,
-            } as PlayerProfile,
-            currentSector: (data.lastSector === "Nebulosa") ? 2 : 1,
-            isProfileLoaded: true,
-            screen: get().screen === "auth" ? "menu" : get().screen
-          });
+            const upgrades = data.upgrades && typeof data.upgrades === "object" ? {
+               ...defaultProfile.upgrades,
+               ...data.upgrades
+            } : defaultProfile.upgrades;
 
-          // Check for Daily Systems (Missions/Check-in)
-          get().checkDailySystems();
+            const isAdmin = data.isAdmin === true || data.role === "admin";
+            const recoveryEmail = data.recoveryEmail || "";
+            
+            set({
+              profile: {
+                ...defaultProfile,
+                ...data,
+                id: userId,
+                name: data.name || (email ? email.split('@')[0] : "Piloto X"),
+                balance,
+                highScore,
+                isAdmin,
+                playedMatches,
+                enemiesKilled,
+                unlockedSkins,
+                equippedSkin,
+                unlockedShips,
+                equippedShip,
+                unlockedWeapons,
+                equippedWeapon,
+                unlockedDrones,
+                equippedDrone,
+                upgrades,
+                recoveryEmail,
+                isVerified: data.isVerified || false,
+                usedCodes: data.usedCodes || [],
+                inventory: data.inventory || { escudo_manual: 0, bomba_limpeza: 0, super_tiro: 0 },
+                unlockedSectors: data.unlockedSectors || ["Asteroides"],
+                lastSector: data.lastSector || "Asteroides",
+                lastLevelSeen,
+                achievements,
+              } as PlayerProfile,
+              currentSector: (data.lastSector === "Nebulosa") ? 2 : 1,
+              isProfileLoaded: true,
+              screen: get().screen === "auth" ? "menu" : get().screen
+            });
 
-          // v8.1 Retroactive Achievements check
-          get().checkRetroactiveAchievements();
+            // Check for Daily Systems (Missions/Check-in)
+            get().checkDailySystems();
 
-          // Check for gifts
-          if (data.lastGift && 
-              data.lastGift.timestamp !== get().lastProcessedTimestamp &&
-              (!get().lastGift || data.lastGift.timestamp !== get().lastGift?.timestamp)) {
-             set({ 
-               lastGift: { 
-                 amount: data.lastGift.amount, 
-                 message: data.lastGift.message, 
-                 from: data.lastGift.from, 
-                 timestamp: data.lastGift.timestamp 
-               },
-               lastProcessedTimestamp: data.lastGift.timestamp
-             });
+            // v8.1 Retroactive Achievements check
+            get().checkRetroactiveAchievements();
+
+            // Check for gifts
+            if (data.lastGift && 
+                data.lastGift.timestamp !== get().lastProcessedTimestamp &&
+                (!get().lastGift || data.lastGift.timestamp !== get().lastGift?.timestamp)) {
+               set({ 
+                 lastGift: { 
+                   amount: data.lastGift.amount, 
+                   message: data.lastGift.message, 
+                   from: data.lastGift.from, 
+                   timestamp: data.lastGift.timestamp 
+                 },
+                 lastProcessedTimestamp: data.lastGift.timestamp
+               });
+            }
+          } catch (internalErr) {
+            console.error("ERRO CRITICAL AO PROCESSAR SNAPSHOT DE PERFIL:", internalErr);
           }
         } else {
           // User document doesn't exist yet - we should initialize it
@@ -823,7 +858,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       await get().unlockAchievement('VETERANO_NEBULOSA', true);
     }
 
-    if ((profile.enemiesDestroyed || 0) >= 500 && !currentIds.includes('ASTEROIDE_HUNTER')) {
+    if ((profile.enemiesKilled || 0) >= 500 && !currentIds.includes('ASTEROIDE_HUNTER')) {
       await get().unlockAchievement('ASTEROIDE_HUNTER', true);
     }
   },
@@ -833,28 +868,40 @@ export const useGameStore = create<GameState>((set, get) => ({
   rewardsTab: "checkin",
   setRewardsTab: (tab) => set({ rewardsTab: tab }),
 
+  isGloryTrailOpen: false,
+  setIsGloryTrailOpen: (val) => set({ isGloryTrailOpen: val }),
+
+  isLevelUpModalOpen: false,
+  setIsLevelUpModalOpen: (val) => set({ isLevelUpModalOpen: val }),
+  hasLevelUpPending: false,
+  setHasLevelUpPending: (val) => set({ hasLevelUpPending: val }),
+  lastLevelUpRewards: null,
   networkError: null,
   setNetworkError: (networkError) => set({ networkError }),
   
   logout: async () => {
     const { unsubscribeProfile, unsubscribeChat, unsubscribeClimate } = get();
+    
+    // v8.2 Precision Cleanup: Clear all listeners before auth change
     if (unsubscribeProfile) unsubscribeProfile();
     if (unsubscribeChat) unsubscribeChat();
     if (unsubscribeClimate) unsubscribeClimate();
 
     try {
       await signOut(auth);
+      set({
+        profile: defaultProfile,
+        user: null,
+        isProfileLoaded: false,
+        unsubscribeProfile: null,
+        unsubscribeChat: null,
+        unsubscribeClimate: null,
+        screen: "auth"
+      });
+      sessionNotifiedAchievements.clear();
     } catch (error) {
       console.error("Error signing out", error);
     }
-    set({
-      profile: defaultProfile,
-      isProfileLoaded: false,
-      unsubscribeProfile: null,
-      unsubscribeChat: null,
-      unsubscribeClimate: null,
-      screen: "auth"
-    });
   },
 
   updateProfile: async (updates) => {
@@ -896,6 +943,92 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
   },
 
+  checkRealTimeLevelUp: async (enemiesSession: number) => {
+    const { profile, user, isLevelUpModalOpen, hasLevelUpPending } = get();
+    if (!user || !profile?.id || isLevelUpModalOpen || hasLevelUpPending) return;
+
+    // Use current matches + 1 for the ongoing match
+    const currentMatches = (profile.playedMatches || profile.totalGames || 0) + 1;
+    const currentXP = calculateXP((profile.enemiesKilled || 0) + enemiesSession, currentMatches);
+    const currentLevel = calculateLevel(currentXP);
+    const lastLevelSeen = profile.lastLevelSeen || 1;
+
+    if (currentLevel > lastLevelSeen) {
+      // SET LOCK IMMEDIATELY to prevent loop
+      set({ hasLevelUpPending: true });
+      console.log(`⭐ REAL-TIME LEVEL UP DETECTED: ${lastLevelSeen} -> ${currentLevel}`);
+      
+      let totalCoinsReward = 0;
+      const totalItems: { [key: string]: number } = {};
+      const itemsList: string[] = [];
+      const exclusiveList: string[] = [];
+      const firestoreUpdates: any = {
+        lastLevelSeen: currentLevel
+      };
+
+      for (let l = lastLevelSeen + 1; l <= currentLevel; l++) {
+        const coins = l * 500;
+        totalCoinsReward += coins;
+        
+        const randomItem = Math.random() > 0.5 ? 'escudo_manual' : 'bomba_limpeza';
+        totalItems[randomItem] = (totalItems[randomItem] || 0) + 1;
+        itemsList.push(randomItem === 'escudo_manual' ? 'Escudo Manual' : 'Bomba de Limpeza');
+
+        if (l % 5 === 0) {
+          const milestone = MILESTONES_REWARDS.find(m => m.level === l);
+          if (milestone) {
+            exclusiveList.push(milestone.name);
+            const path = milestone.type === "ship" ? "unlockedShips" :
+                         milestone.type === "weapon" ? "unlockedWeapons" :
+                         milestone.type === "skin" ? "unlockedSkins" :
+                         milestone.type === "trail_color" ? "unlockedTrailColors" : "unlockedBulletColors";
+            firestoreUpdates[path] = arrayUnion(milestone.itemId);
+          }
+        }
+      }
+
+      // Add balance and items to Firestore updates
+      firestoreUpdates.balance = increment(totalCoinsReward);
+      Object.entries(totalItems).forEach(([item, qty]) => {
+        firestoreUpdates[`inventory.${item}`] = increment(qty);
+      });
+
+      try {
+        // Atomic Remote Update - IMMEDIATELY update lastLevelSeen to break the loop
+        await updateDoc(doc(db, "users", profile.id), firestoreUpdates);
+        
+        // Trigger Modal and Pause
+        set({
+          isPaused: true,
+          isLevelUpModalOpen: true,
+          lastLevelUpRewards: {
+            level: currentLevel,
+            coins: totalCoinsReward,
+            item: Array.from(new Set(itemsList)).join(", "),
+            exclusive: exclusiveList.join(", ") || undefined
+          }
+        });
+
+        // Update local state to show progress immediately
+        const localInv = { ...profile.inventory };
+        Object.entries(totalItems).forEach(([item, qty]) => {
+          localInv[item] = (localInv[item] || 0) + qty;
+        });
+
+        set({
+          profile: {
+            ...profile,
+            lastLevelSeen: currentLevel,
+            balance: (profile.balance || 0) + totalCoinsReward,
+            inventory: localInv,
+          }
+        });
+      } catch (e) {
+        console.error("Error processing real-time level up", e);
+      }
+    }
+  },
+
   saveMatchResults: async ({ balance, score, enemies = 0, newUnlocks = [] }) => {
     const { profile, isProfileLoaded, user } = get();
     if (!user || !isProfileLoaded || !profile?.id) return;
@@ -922,7 +1055,6 @@ export const useGameStore = create<GameState>((set, get) => ({
 
       if (justCompletedMission) {
         set({ showMissionAlert: justCompletedMission });
-        // Auto-clear after 5 seconds
         setTimeout(() => {
           if (get().showMissionAlert === justCompletedMission) {
             set({ showMissionAlert: null });
@@ -930,49 +1062,114 @@ export const useGameStore = create<GameState>((set, get) => ({
         }, 5000);
       }
 
-      const updates: any = {
+      // v8.2 XP & LEVEL UP SYSTEM (Final Check)
+      const oldKills = profile.enemiesKilled || 0;
+      const oldMatches = profile.playedMatches || profile.totalGames || 0;
+      const newKills = oldKills + enemies;
+      const newMatches = oldMatches + 1;
+      
+      const oldXP = calculateXP(oldKills, oldMatches);
+      const newXP = calculateXP(newKills, newMatches);
+      
+      const oldLevel = calculateLevel(oldXP);
+      const newLevel = calculateLevel(newXP);
+      
+      const firestoreUpdates: any = {
         balance: increment(balance),
-        enemiesDestroyed: increment(enemies),
+        enemiesKilled: increment(enemies),
         totalGames: increment(1),
-        dailyMissions: updatedMissions
+        playedMatches: increment(1),
+        dailyMissions: updatedMissions,
+        lastLevelSeen: newLevel,
       };
 
-      if (score > profile.highScore) {
-        updates.highScore = score;
+      let totalCoinsGained = 0;
+      const totalLevelItems: { [key: string]: number } = {};
+
+      if (newLevel > oldLevel) {
+        for (let l = oldLevel + 1; l <= newLevel; l++) {
+          totalCoinsGained += (l * 500);
+          const randomItem = Math.random() > 0.5 ? 'escudo_manual' : 'bomba_limpeza';
+          totalLevelItems[randomItem] = (totalLevelItems[randomItem] || 0) + 1;
+          
+          if (l % 5 === 0) {
+            const milestone = MILESTONES_REWARDS.find(m => m.level === l);
+            if (milestone) {
+              const path = milestone.type === "ship" ? "unlockedShips" :
+                           milestone.type === "weapon" ? "unlockedWeapons" :
+                           milestone.type === "skin" ? "unlockedSkins" :
+                           milestone.type === "trail_color" ? "unlockedTrailColors" : "unlockedBulletColors";
+              firestoreUpdates[path] = arrayUnion(milestone.itemId);
+            }
+          }
+        }
+        // Add extra coins and items to remote update
+        firestoreUpdates.balance = increment(balance + totalCoinsGained);
+        Object.entries(totalLevelItems).forEach(([item, qty]) => {
+          firestoreUpdates[`inventory.${item}`] = increment(qty);
+        });
+      }
+      
+      if (score > (profile.highScore || 0)) {
+        firestoreUpdates.highScore = score;
       }
 
       if (newUnlocks.length > 0) {
         const currentSkins = profile.unlockedSkins || ["basic"];
         const combined = Array.from(new Set([...currentSkins, ...newUnlocks]));
-        updates.unlockedSkins = combined;
+        firestoreUpdates.unlockedSkins = combined;
       }
 
-    try {
-      await updateDoc(docRef, updates);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `users/${profile.id}/match`);
-    }
-      
-      // Atomic local update: Add balance to profile and clear session balance 
-      const { profile: currentProfile } = get();
-      set({ 
-        currentBalance: 0,
-        profile: {
-          ...currentProfile,
-          balance: (currentProfile?.balance || 0) + balance,
-          enemiesDestroyed: (currentProfile?.enemiesDestroyed || 0) + enemies,
-          totalGames: (currentProfile?.totalGames || 0) + 1,
-          highScore: Math.max(currentProfile?.highScore || 0, score),
-          dailyMissions: updatedMissions
-        }
-      });
+      // v8.2 Fix: Single Atomic remote update
+      await updateDoc(docRef, firestoreUpdates);
+
+      if (newLevel > oldLevel) {
+        const localInv = { ...profile.inventory };
+        Object.entries(totalLevelItems).forEach(([item, qty]) => {
+          localInv[item] = (localInv[item] || 0) + qty;
+        });
+
+        set({ 
+          profile: {
+            ...profile,
+            balance: (profile.balance || 0) + balance + totalCoinsGained,
+            enemiesKilled: (profile.enemiesKilled || 0) + enemies,
+            playedMatches: (profile.playedMatches || 0) + 1,
+            totalGames: (profile.totalGames || 0) + 1,
+            highScore: Math.max(profile.highScore || 0, score),
+            dailyMissions: updatedMissions,
+            lastLevelSeen: newLevel,
+            inventory: localInv
+          },
+          currentBalance: 0,
+          currentScore: 0,
+          currentEnemies: 0
+        });
+      } else {
+        // Normal local update
+        set({ 
+          currentBalance: 0,
+          currentScore: 0,
+          currentEnemies: 0,
+          profile: {
+            ...profile,
+            balance: (profile.balance || 0) + balance,
+            enemiesKilled: (profile.enemiesKilled || 0) + enemies,
+            playedMatches: (profile.playedMatches || 0) + 1,
+            totalGames: (profile.totalGames || 0) + 1,
+            highScore: Math.max(profile.highScore || 0, score),
+            dailyMissions: updatedMissions,
+            lastLevelSeen: newLevel
+          }
+        });
+      }
 
       // v8.1 ACHIEVEMENT CHECKS
       const finalProfile = get().profile;
-      if (finalProfile.balance >= 1000000) {
+      if (finalProfile.balance >= 1000000 && !finalProfile.achievements?.some(a => a.id === 'SPACE_RICH')) {
         get().unlockAchievement('SPACE_RICH');
       }
-      if (finalProfile.enemiesDestroyed >= 500) {
+      if (finalProfile.enemiesKilled >= 500 && !finalProfile.achievements?.some(a => a.id === 'ASTEROIDE_HUNTER')) {
         get().unlockAchievement('ASTEROIDE_HUNTER');
       }
 
@@ -988,6 +1185,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   currentScore: 0,
   currentBalance: 0,
   currentLevel: 1,
+  currentEnemies: 0,
   currentLives: 3,
   maxLives: 3,
   isShieldActive: false,
@@ -1120,8 +1318,14 @@ export const useGameStore = create<GameState>((set, get) => ({
         hostId: profile.id,
         hostName: profile.name,
         hostAvatar: profile.avatar,
+        hostHighScore: profile.highScore || 0,
+        hostMatches: profile.totalGames || 0,
         hostPos: { x: 0, y: 0, lives: 3, isDead: false, bullets: [] },
         guestId: null,
+        guestName: null,
+        guestAvatar: null,
+        guestHighScore: 0,
+        guestMatches: 0,
         guestPos: { x: 0, y: 0, lives: 3, isDead: false, bullets: [] },
         status: 'waiting',
         isPublic,
@@ -1129,9 +1333,11 @@ export const useGameStore = create<GameState>((set, get) => ({
         enemies: [],
         boss: { active: false }
       });
+      console.log("v8.2: Sala criada com sucesso:", code);
 
       const unsub = onSnapshot(roomRef, (snap) => {
-        if (!auth.currentUser) {
+        const { user: localUser } = get();
+        if (!localUser || !auth.currentUser) {
           unsub();
           return;
         }
@@ -1140,6 +1346,15 @@ export const useGameStore = create<GameState>((set, get) => ({
           return;
         }
         const data = snap.data();
+
+        // v8.2 Auto-delete Empty Rooms
+        if (!data.hostId && !data.guestId) {
+           console.log("v8.2: Sala vazia detectada no Host. Auto-excluindo...");
+           import('firebase/firestore').then(({ deleteDoc }) => deleteDoc(roomRef));
+           get().leaveRoom();
+           return;
+        }
+
         set({ roomStatus: data.status });
         if (data.status === 'starting') {
           // Initialize game state for multiplayer
@@ -1199,13 +1414,17 @@ export const useGameStore = create<GameState>((set, get) => ({
         guestId: profile.id,
         guestName: profile.name,
         guestAvatar: profile.avatar,
+        guestHighScore: profile.highScore || 0,
+        guestMatches: profile.totalGames || 0,
         "guestPos.lives": 3,
         "guestPos.isDead": false,
         status: 'ready'
       });
+      console.log("v8.2: Juntou-se à sala com sucesso:", code);
 
       const unsub = onSnapshot(roomRef, (snap) => {
-        if (!auth.currentUser) {
+        const { user: localUser } = get();
+        if (!localUser || !auth.currentUser) {
           unsub();
           return;
         }
@@ -1214,6 +1433,15 @@ export const useGameStore = create<GameState>((set, get) => ({
           return;
         }
         const data = snap.data();
+
+        // v8.2 Auto-delete Empty Rooms
+        if (!data.hostId && !data.guestId) {
+           console.log("v8.2: Sala vazia detectada no Convidado. Saindo...");
+           import('firebase/firestore').then(({ deleteDoc }) => deleteDoc(roomRef));
+           get().leaveRoom();
+           return;
+        }
+
         set({ roomStatus: data.status });
         if (data.status === 'starting') {
           set({ 
@@ -1306,6 +1534,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       ...(stats.score !== undefined && { currentScore: stats.score }),
       ...(stats.balance !== undefined && { currentBalance: stats.balance }),
       ...(stats.level !== undefined && { currentLevel: stats.level }),
+      ...(stats.enemies !== undefined && { currentEnemies: stats.enemies }),
       ...(stats.lives !== undefined && { currentLives: stats.lives }),
       ...(stats.maxLives !== undefined && { maxLives: stats.maxLives }),
       ...(stats.isShieldActive !== undefined && { isShieldActive: stats.isShieldActive }),
@@ -1705,7 +1934,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       await updateDoc(doc(db, "users", profile.id), {
         unlockedSkins: ALL_SKINS,
         unlockedWeapons: ALL_WEAPONS,
-        balance: 999999
+        balance: increment(1000000)
       });
     } catch (e) {
       console.error("Admin Unlock All Error", e);
@@ -1742,6 +1971,70 @@ export const useGameStore = create<GameState>((set, get) => ({
     } catch (e) {
       console.error("Admin Grant Item Error", e);
       throw e;
+    }
+  },
+
+  adminSetLevel: async (targetId: string, level: number) => {
+    const { profile } = get();
+    if (!profile?.isAdmin) return;
+
+    try {
+      const targetRef = doc(db, "users", targetId);
+      
+      // Calculate XP as requested: (Level * 1000)
+      const targetXP = level * 1000;
+      
+      const updates: any = {
+        xp: targetXP,
+        level: level,
+        lastLevelSeen: level,
+        updatedAt: serverTimestamp()
+      };
+
+      // v8.2 Retroactive Unlock Logic
+      const unlockedShips: string[] = ["interceptor"];
+      const unlockedWeapons: string[] = ["laser_basic"];
+      const unlockedSkins: string[] = ["basic"];
+      const unlockedTrailColors: string[] = [];
+      const unlockedBulletColors: string[] = [];
+
+      MILESTONES_REWARDS.forEach(m => {
+        if (m.level <= level) {
+          if (m.type === "ship") unlockedShips.push(m.itemId);
+          else if (m.type === "weapon") unlockedWeapons.push(m.itemId);
+          else if (m.type === "skin") unlockedSkins.push(m.itemId);
+          else if (m.type === "trail_color") unlockedTrailColors.push(m.itemId);
+          else if (m.type === "bullet_color") unlockedBulletColors.push(m.itemId);
+        }
+      });
+
+      updates.unlockedShips = Array.from(new Set(unlockedShips));
+      updates.unlockedWeapons = Array.from(new Set(unlockedWeapons));
+      updates.unlockedSkins = Array.from(new Set(unlockedSkins));
+      if (unlockedTrailColors.length > 0) updates.unlockedTrailColors = Array.from(new Set(unlockedTrailColors));
+      if (unlockedBulletColors.length > 0) updates.unlockedBulletColors = Array.from(new Set(unlockedBulletColors));
+
+      await updateDoc(targetRef, updates);
+      console.log(`ADMIN: Nível de ${targetId} definido para ${level}. Recompensas retroativas desbloqueadas.`);
+    } catch (e) {
+      console.error("Admin Set Level Error", e);
+      throw e;
+    }
+  },
+
+  adminSetWeather: async (event: string | null) => {
+    const { profile } = get();
+    if (!profile?.isAdmin) return;
+    
+    try {
+      await setDoc(doc(db, "globalConfigs", "climate"), {
+        currentEvent: event,
+        updatedAt: serverTimestamp(),
+        triggeredBy: "admin_manual"
+      });
+      console.log("ADMIN: Clima forçado para:", event);
+    } catch (e) {
+      console.error("Admin Set Weather Error", e);
     }
   },
 

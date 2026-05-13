@@ -121,12 +121,12 @@ export default function AchievementsScreen() {
                     <div className="w-full h-1 bg-white/5 rounded-full overflow-hidden">
                        <div 
                         className="h-full bg-white/20" 
-                        style={{ width: `${Math.min(100, (profile.enemiesDestroyed / 500) * 100)}%` }}
+                        style={{ width: `${Math.min(100, ((profile.enemiesKilled || 0) / 500) * 100)}%` }}
                        />
                     </div>
                     <div className="flex justify-between mt-1">
                        <span className="text-[7px] text-white/20 uppercase font-bold">Progresso</span>
-                       <span className="text-[7px] text-white/20 font-mono">{profile.enemiesDestroyed} / 500</span>
+                       <span className="text-[7px] text-white/20 font-mono">{(profile.enemiesKilled || 0)} / 500</span>
                     </div>
                  </div>
               )}

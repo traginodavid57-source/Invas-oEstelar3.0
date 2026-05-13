@@ -16,6 +16,8 @@ export interface SkinConfig {
   // Dynamic Pricing properties logic
   isMastery?: boolean;
   masteryPoints?: number;
+  isMilestone?: boolean;
+  levelRequired?: number;
 }
 
 export const SKINS_CONFIG: SkinConfig[] = [
@@ -187,6 +189,42 @@ export const SKINS_CONFIG: SkinConfig[] = [
     colors: { main: "#ffffff", sub: "#e2e8f0", neon: "#00d2ff", engine: "#00d2ff" },
     desc: "A singularidade suprema. Uma lenda entre as estrelas.",
     isMastery: true, masteryPoints: 6000
+  },
+  // --- MILESTONE REWARDS SKINS ---
+  {
+    id: "mystic_nebula", name: "Nebulosa Mística", rarity: "Super Rara",
+    effects: ["glow", "animation", "neonPulse"],
+    colors: { main: "#1e3a8a", sub: "#4c1d95", neon: "#8b5cf6", engine: "#8b5cf6" },
+    desc: "Skin com cores que mudam de acordo com o setor. Desbloqueia no Nível 15.",
+    isMilestone: true, levelRequired: 15
+  },
+  {
+    id: "stellar_vacuum", name: "Vácuo Estelar", rarity: "Lendária",
+    effects: ["glow", "particles", "animation"],
+    colors: { main: "#000000", sub: "#111111", neon: "#ffffff", engine: "#0f172a" },
+    desc: "Efeito de transparência e distorção. Desbloqueia no Nível 35.",
+    isMilestone: true, levelRequired: 35
+  },
+  {
+    id: "galactic_core", name: "Núcleo Galáctico", rarity: "Lendária",
+    effects: ["glow", "particles", "energyCore"],
+    colors: { main: "#ffffff", sub: "#fbbf24", neon: "#facc15", engine: "#f59e0b" },
+    desc: "Efeito de brilho intenso de estrela. Desbloqueia no Nível 55.",
+    isMilestone: true, levelRequired: 55
+  },
+  {
+    id: "event_horizon", name: "Horizonte de Eventos", rarity: "Ultra Lendária",
+    effects: ["glow", "particles", "trail", "energyCore", "neonPulse"],
+    colors: { main: "#000000", sub: "#000000", neon: "#6d28d9", engine: "#4c1d95" },
+    desc: "Skin que absorve a luz ao redor. Desbloqueia no Nível 80.",
+    isMilestone: true, levelRequired: 80
+  },
+  {
+    id: "cosmic_god", name: "Deus Cósmico", rarity: "Ultra Lendária",
+    effects: ["glow", "particles", "trail", "animation", "energyCore", "neonPulse"],
+    colors: { main: "#ffffff", sub: "#0ea5e9", neon: "#38bdf8", engine: "#0284c7" },
+    desc: "A transformação final: Você se torna a própria galáxia. Desbloqueia no Nível 100.",
+    isMilestone: true, levelRequired: 100
   }
 ];
 

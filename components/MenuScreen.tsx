@@ -1,9 +1,11 @@
 "use client";
 
 import { useGameStore } from "@/lib/store";
+import { getRankTitle, isVeteran } from "@/lib/ranks";
 import Button from "@/components/ui/Button";
 import { motion } from "motion/react";
-import { Play, Trophy, ShoppingCart, User, Shield, Zap, X, Users, Coins, Skull, Send, Copy, Check, UserPlus, Gift, Trash2 } from "lucide-react";
+import { calculateXP, calculateLevel } from "@/lib/milestones";
+import { Play, Trophy, ShoppingCart, User, Shield, Zap, X, Users, Coins, Skull, Send, Copy, Check, UserPlus, Gift, Trash2, Target } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { useEffect, useState } from "react";
 import { collection, query, orderBy, limit, getDocs, onSnapshot, doc, getDoc, setDoc, addDoc, where } from "firebase/firestore";
@@ -12,10 +14,13 @@ import { sendFriendRequest, sendGameInvite, removeFriend } from "@/lib/social-ac
 import { assertAuth } from "@/lib/firestore-debug";
 import { audio } from "@/lib/audio";
 
+import SocialProfileModal from "./SocialProfileModal";
+
 export default function MenuScreen() {
   const { 
     setScreen, profile, setGameMode, setPhase, setGameStatus, setMultiplayer, 
-    setIsRewardsModalOpen, setRewardsTab, transferCoins, user, isAuthReady
+    setIsRewardsModalOpen, setRewardsTab, transferCoins, user, isAuthReady,
+    setIsGloryTrailOpen
   } = useGameStore();
 
   useEffect(() => {
@@ -50,6 +55,7 @@ export default function MenuScreen() {
   const [showGiftModal, setShowGiftModal] = useState<{ id: string, name: string } | null>(null);
   const [giftAmount, setGiftAmount] = useState(100);
   const [giftMessage, setGiftMessage] = useState("");
+  const [selectedFriendProfile, setSelectedFriendProfile] = useState<string | null>(null);
 
   const handleAddFriend = async () => {
     if (!friendUid.trim() || !user || friendUid === user.uid) return;
@@ -155,6 +161,16 @@ export default function MenuScreen() {
     return !str?.startsWith('data:image') && !str?.startsWith('http');
   };
 
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  if (!mounted) return null;
+
+  const rankTitle = getRankTitle(profile.highScore || 0);
+  const veteran = isVeteran(profile.totalGames || 0);
+
   return (
     <div 
       className="w-full min-h-full flex flex-col items-center justify-center p-6 relative z-10 pt-24 pb-12"
@@ -164,9 +180,16 @@ export default function MenuScreen() {
       <motion.div
         initial={{ y: -50, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
-        className="fixed top-6 left-6 z-50 flex items-center gap-4 pointer-events-auto cursor-pointer p-3 rounded-3xl glass-panel border border-[#00d2ff]/30 shadow-[0_0_20px_rgba(0,210,255,0.2)]"
+        className="fixed top-6 left-6 z-50 flex items-center gap-4 pointer-events-auto cursor-pointer p-3 rounded-3xl glass-panel border border-[#00d2ff]/30 shadow-[0_0_20px_rgba(0,210,255,0.2)] group"
         onClick={() => setScreen("profile")}
       >
+        {/* Veteran Star Badge */}
+        {veteran && (
+          <div className="absolute -top-1 -left-1 z-[60] bg-yellow-500 rounded-full w-5 h-5 flex items-center justify-center border border-black shadow-[0_0_10px_rgba(255,215,0,0.8)]">
+             <span className="text-[10px]">⭐</span>
+          </div>
+        )}
+
         <div className="w-12 h-12 rounded-full bg-gradient-to-br from-[#00d2ff] to-[#c084fc] flex items-center justify-center text-xl shadow-[0_0_15px_rgba(0,210,255,0.5)] border-2 border-white/20 relative overflow-hidden shrink-0">
           {isEmoji(profile.avatar) ? (
             <span className="relative z-10">{profile.avatar || '👽'}</span>
@@ -185,6 +208,16 @@ export default function MenuScreen() {
               <Coins className="w-3 h-3 text-yellow-500" />
               {Number(profile?.balance || 0)}
             </span>
+            <div 
+              className="flex items-center gap-1 bg-white/5 px-2 py-0.5 rounded-full hover:bg-[#00d2ff]/20 transition-all cursor-pointer"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsGloryTrailOpen(true);
+              }}
+            >
+              <Target className="w-2.5 h-2.5 text-[#00d2ff]" />
+              <span className="text-white font-mono font-bold text-[9px]">Lvl {calculateLevel(calculateXP(profile.enemiesKilled || 0, profile.playedMatches || 0))}</span>
+            </div>
           </div>
         </div>
       </motion.div>
@@ -600,7 +633,10 @@ export default function MenuScreen() {
                        <span className="text-[10px] text-white/40 uppercase font-bold tracking-widest block mb-1">Lista de Aliança</span>
                        {onlineFriends.map((friend, idx) => (
                           <div key={`soc-${friend.id}-${idx}`} className="flex justify-between items-center bg-white/5 p-4 rounded-2xl border border-white/10">
-                             <div className="flex items-center gap-3">
+                             <button 
+                                onClick={() => setSelectedFriendProfile(friend.id)}
+                                className="flex items-center gap-3 flex-1 hover:opacity-70 transition-all text-left"
+                             >
                                 <div className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-sm shrink-0 overflow-hidden">
                                    {isEmoji(friend.avatar) ? friend.avatar : (
                                        // eslint-disable-next-line @next/next/no-img-element
@@ -608,7 +644,7 @@ export default function MenuScreen() {
                                    )}
                                 </div>
                                 <span className="text-white font-bold text-sm truncate max-w-[100px]">{friend.name}</span>
-                             </div>
+                             </button>
                              <div className="flex gap-2">
                                 <button 
                                     onClick={() => setShowGiftModal({ id: friend.id, name: friend.name })}
@@ -783,6 +819,15 @@ export default function MenuScreen() {
         </motion.div>
       )}
 
+      {/* Social Profile Modal v8.2 */}
+      <AnimatePresence>
+        {selectedFriendProfile && (
+          <SocialProfileModal 
+            friendUid={selectedFriendProfile} 
+            onClose={() => setSelectedFriendProfile(null)} 
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

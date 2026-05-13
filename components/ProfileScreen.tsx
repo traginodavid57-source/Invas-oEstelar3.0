@@ -1,12 +1,14 @@
 "use client";
 
 import { useGameStore } from "@/lib/store";
+import { getRankTitle, isVeteran } from "@/lib/ranks";
 import { auth } from "@/lib/firebase";
 import Button from "@/components/ui/Button";
 import { SKINS_CONFIG } from "@/lib/skins";
 import { motion, AnimatePresence } from "motion/react";
 import AchievementsScreen from "./AchievementsScreen";
 // import emailjs from '@emailjs/browser';
+import { calculateXP, calculateLevel } from "@/lib/milestones";
 import {
   X,
   User,
@@ -23,11 +25,12 @@ import {
   Lock,
   Send,
   CloudLightning,
+  Target,
 } from "lucide-react";
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 
 export default function ProfileScreen() {
-  const { setScreen, profile, updateProfile, isProfileLoaded, user, logout, triggerGlobalEvent } = useGameStore();
+  const { setScreen, profile, updateProfile, isProfileLoaded, user, logout, triggerGlobalEvent, setIsGloryTrailOpen } = useGameStore();
   const [isEditingMode, setIsEditingMode] = useState(false);
   const [editedName, setEditedName] = useState(profile.name);
   const [editedRecoveryEmail, setEditedRecoveryEmail] = useState(profile.recoveryEmail || "");
@@ -286,6 +289,13 @@ export default function ProfileScreen() {
     }
   };
 
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  if (!mounted) return null;
+
   return (
     <div className="w-full h-full flex flex-col p-6 pt-24 overflow-y-auto pb-10">
       <div className="flex items-center justify-between mb-6">
@@ -400,6 +410,33 @@ export default function ProfileScreen() {
           </div>
 
           <div className="flex-1">
+            {/* Level & XP Context Injection */}
+            {(() => {
+              const totalXP = profile.xp || 0;
+              const currentLevel = calculateLevel(totalXP);
+              const currentLevelStartXP = (currentLevel - 1) * 1000;
+              const progressPercent = Math.min(100, ((totalXP - currentLevelStartXP) / 1000) * 100);
+
+              return (
+                <div className="flex flex-col mb-4 bg-white/5 p-3 rounded-2xl border border-white/5 cursor-pointer hover:bg-white/10 transition-all group" onClick={() => setIsGloryTrailOpen(true)}>
+                  <div className="flex justify-between items-center mb-2">
+                    <div className="flex items-center gap-2">
+                      <Target className="w-4 h-4 text-[#00d2ff]" />
+                      <span className="text-[10px] font-black text-white uppercase tracking-widest italic">Nível {currentLevel}</span>
+                    </div>
+                    <span className="text-[9px] font-mono text-[#00ffaa] font-bold group-hover:scale-110 transition-transform">{progressPercent.toFixed(0)}%</span>
+                  </div>
+                  <div className="w-full h-1.5 bg-black/40 rounded-full overflow-hidden border border-white/5">
+                    <motion.div 
+                      initial={{ width: 0 }}
+                      animate={{ width: `${progressPercent}%` }}
+                      className="h-full bg-gradient-to-r from-[#00d2ff] to-[#00ffaa]"
+                    />
+                  </div>
+                </div>
+              );
+            })()}
+
             {isEditingMode ? (
               <div className="flex flex-col gap-2">
                 <input
@@ -432,13 +469,21 @@ export default function ProfileScreen() {
               </div>
             ) : (
               <div className="flex flex-col">
-                <div className="flex items-center gap-3">
-                  <h3 className="text-xl sm:text-2xl font-bold text-white uppercase tracking-wider pl-1">
+                <div className="flex items-center gap-3 flex-wrap">
+                  <h3 className="text-xl sm:text-2xl font-black text-white uppercase tracking-tighter pl-1 whitespace-nowrap">
                     {profile?.name}
                   </h3>
+                  <div className="bg-[#00d2ff]/10 px-3 py-1 rounded-full border border-[#00d2ff]/30 shadow-[0_0_15px_rgba(0,210,255,0.1)] flex items-center justify-center">
+                    <span className="text-[10px] font-black text-white uppercase tracking-[0.1em]">
+                      {getRankTitle(profile.highScore || 0)}
+                    </span>
+                  </div>
+                  {isVeteran(profile.playedMatches || profile.totalGames || 0) && (
+                    <span className="text-sm shadow-[0_0_10px_rgba(255,215,0,0.5)]">⭐</span>
+                  )}
                   <button
                     onClick={() => setIsEditingMode(true)}
-                    className="text-[#9aaec2] hover:text-[#00d2ff] transition-colors"
+                    className="text-[#9aaec2] hover:text-[#00d2ff] transition-colors ml-1"
                   >
                     <PenSquare className="w-4 h-4" />
                   </button>
@@ -622,16 +667,16 @@ export default function ProfileScreen() {
               Partidas
             </span>
             <span className="text-xl font-bold text-white drop-shadow-[0_0_8px_rgba(0,210,255,0.5)]">
-              {profile?.totalGames || 0}
+              {profile?.playedMatches || profile?.totalGames || 0}
             </span>
           </div>
           <div className="bg-white/5 rounded-2xl p-4 flex flex-col items-center justify-center border border-white/5 col-span-2">
             <Crosshair className="w-6 h-6 text-[#ff4444] mb-2" />
             <span className="text-[#9aaec2] text-[10px] uppercase tracking-wider">
-              Inimigos Destruídos
+              Inimigos Abatidos
             </span>
             <span className="text-xl font-bold text-white drop-shadow-[0_0_8px_rgba(255,68,68,0.5)]">
-              {profile?.enemiesDestroyed || 0}
+              {profile?.enemiesKilled || 0}
             </span>
           </div>
         </div>

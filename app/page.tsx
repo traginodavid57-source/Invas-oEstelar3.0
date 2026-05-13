@@ -12,12 +12,13 @@ import MultiplayerHub from '@/components/MultiplayerHub';
 import AuthScreen from '@/components/AuthScreen';
 import GlobalHUD from '@/components/GlobalHUD';
 import NetworkNotice from '@/components/NetworkNotice';
+import LevelUpModal from '@/components/LevelUpModal';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import { useEffect, useState } from 'react';
 import { audio } from '@/lib/audio';
 
 export default function Home() {
-  const { screen, isAuthReady, initAuth } = useGameStore();
+  const { screen, isAuthReady, initAuth, isProfileLoaded, user } = useGameStore();
   const [mounted, setMounted] = useState(false);
 
   const [loadingTimeout, setLoadingTimeout] = useState(false);
@@ -58,13 +59,13 @@ export default function Home() {
 
   if (!mounted) return null;
 
-  if (!isAuthReady && !loadingTimeout) {
+  if ((!isAuthReady || (user && !isProfileLoaded)) && !loadingTimeout) {
     return (
       <div className="w-full h-screen bg-[#05020a] flex items-center justify-center">
         <div className="flex flex-col items-center gap-4">
           <div className="w-12 h-12 border-4 border-[#c084fc]/20 border-t-[#c084fc] rounded-full animate-spin" />
           <p className="text-[#c084fc] font-mono text-xs animate-pulse uppercase tracking-widest">
-            Iniciando Protocolos...
+            Conectando com o Comando Central...
           </p>
         </div>
       </div>
@@ -92,6 +93,7 @@ export default function Home() {
     <ErrorBoundary>
       <main className="w-full h-[100dvh] relative overflow-hidden flex flex-col">
         <NetworkNotice />
+        <LevelUpModal />
         {screen !== 'auth' && <GlobalHUD />}
         
         {/* Main Screen Router */}

@@ -1,3 +1,27 @@
+# 🎖️ INVASÃO ESTELAR - v8.2 (UI REFINEMENT & STATS FIX)
+- Título de patente posicionado ao lado do nome especificamente na aba de Perfil.
+- Menu Inicial preservado conforme o design original solicitado.
+- Varredura completa para remoção de valores 'hardcoded' de moedas e abates.
+- Implementação de incrementos nativos do Firestore para estatísticas de combate.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v8.2 (REBOUT & LOGIN REPAIR)
+- Corrigido erro crítico 'recoveryEmail is not defined' que impedia o acesso às contas.
+- Implementada proteção contra campos nulos no carregamento do perfil.
+- Estabilizado o fluxo de sincronização inicial com blocos try/catch.
+
+---
+
+# 🎖️ INVASÃO ESTELAR - v8.2 (SOCIAL EXPANSION & ROOM CLEANUP)
+- Implementada auto-exclusão de salas vazias no Multiplayer.
+- Corrigido suporte a fotos de perfil personalizadas em lobbies.
+- Adicionado Modal de Status Social para espiar estatísticas de amigos.
+- Títulos de Patente e Selo de Veterano (100+ partidas) integrados ao nome.
+- Resolvidos bugs de persistência de e-mail e contagem de abates.
+
+---
+
 # 🎖️ INVASÃO ESTELAR - v8.1 (SECURE LOGOUT FLOW)
 - Implementada desconexão obrigatória de listeners (Chat, Clima, Perfil) no evento de logout.
 - Adicionada verificação de nulidade (if !user) nos callbacks de snapshot para evitar erros de permissão pós-sessão.

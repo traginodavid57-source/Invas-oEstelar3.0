@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useGameStore } from "@/lib/store";
 import Button from "@/components/ui/Button";
 import ShipPreview from "@/components/ui/ShipPreview";
 import { SKINS_CONFIG, getDynamicPrice, SkinConfig } from "@/lib/skins";
 import { DRONES_CONFIG, DroneConfig } from "@/lib/drones";
 import { SHIPS_CONFIG, ShipConfig as GameShipConfig } from "@/lib/ships";
+import { MILESTONES_REWARDS, calculateXP, calculateLevel } from "@/lib/milestones";
 import { motion, AnimatePresence } from "motion/react";
 import {
   ShoppingCart,
@@ -24,7 +25,10 @@ import {
   Sword,
   Bot,
   Target,
-  Rocket
+  Rocket,
+  Lock,
+  ChevronRight,
+  Star
 } from "lucide-react";
 
 const WEAPONS = [
@@ -51,6 +55,106 @@ const WEAPONS = [
     icon: Target,
     cost: 8000,
     color: "text-purple-400"
+  },
+  {
+    id: "pulsor",
+    name: "Pulsor Especial",
+    desc: "Tiro duplo paralelo. Recompensa de Nível 10.",
+    icon: Zap,
+    cost: 0,
+    isMilestone: true,
+    levelRequired: 10,
+    color: "text-cyan-400"
+  },
+  {
+    id: "fusion_v2",
+    name: "Laser de Fusão",
+    desc: "Raio que atravessa múltiplos inimigos (Piercing). Recompensa de Nível 20.",
+    icon: Sword,
+    cost: 0,
+    isMilestone: true,
+    levelRequired: 20,
+    color: "text-red-500"
+  },
+  {
+    id: "quantum_v2",
+    name: "Canhão Quântico",
+    desc: "3 tiros em leque (V-Shape). Recompensa de Nível 30.",
+    icon: Zap,
+    cost: 0,
+    isMilestone: true,
+    levelRequired: 30,
+    color: "text-yellow-400"
+  },
+  {
+    id: "vacuum_v2",
+    name: "Raio do Vácuo",
+    desc: "Explosão em área (AOE) no impacto. Recompensa de Nível 40.",
+    icon: Target,
+    cost: 0,
+    isMilestone: true,
+    levelRequired: 40,
+    color: "text-purple-500"
+  },
+  {
+    id: "vortex_v2",
+    name: "Canhão Vórtice",
+    desc: "Projéteis que perseguem inimigos (Homing). Recompensa de Nível 50.",
+    icon: Bot,
+    cost: 0,
+    isMilestone: true,
+    levelRequired: 50,
+    color: "text-indigo-400"
+  },
+  {
+    id: "stellar_v2",
+    name: "Disparo Estelar",
+    desc: "Tiros que rebatem nas bordas (Ricochete). Recompensa de Nível 60.",
+    icon: Star,
+    cost: 0,
+    isMilestone: true,
+    levelRequired: 60,
+    color: "text-[#00ffaa]"
+  },
+  {
+    id: "antimatter_v2",
+    name: "Tiro de Antimatéria",
+    desc: "Reduz drasticamente a velocidade dos inimigos. Recompensa de Nível 70.",
+    icon: Zap,
+    cost: 0,
+    isMilestone: true,
+    levelRequired: 70,
+    color: "text-[#c084fc]"
+  },
+  {
+    id: "neutron_v2",
+    name: "Mega Tiro de Nêutrons",
+    desc: "Projétil gigante de alto impacto. Recompensa de Nível 80.",
+    icon: Target,
+    cost: 0,
+    isMilestone: true,
+    levelRequired: 80,
+    color: "text-blue-600"
+  },
+  {
+    id: "singularity_v2",
+    name: "Singularidade",
+    desc: "Dano pula entre inimigos próximos (Chain). Recompensa de Nível 90.",
+    icon: Sparkles,
+    cost: 0,
+    isMilestone: true,
+    levelRequired: 90,
+    color: "text-black"
+  },
+  {
+    id: "omega_v2",
+    name: "Protocolo Omega",
+    desc: "Disparo especial que limpa a tela de inimigos. Recompensa de Nível 100.",
+    icon: Trophy,
+    cost: 0,
+    isMilestone: true,
+    levelRequired: 100,
+    color: "text-[#00ffaa]"
   }
 ];
 
@@ -132,13 +236,11 @@ const CONSUMABLES = [
 
 export default function ShopScreen() {
   const { setScreen, profile, updateProfile, purchaseUpgrade, purchaseSkin, purchaseWeapon, purchaseDrone, equipDrone, purchaseInventoryItem, purchaseShip, equipShip } = useGameStore();
-  const [activeTab, setActiveTab] = useState<"upgrades" | "skins" | "mastery" | "weapons" | "drones" | "consumables" | "garage">("garage");
+  const [activeTab, setActiveTab] = useState<"upgrades" | "skins" | "mastery" | "weapons" | "drones" | "consumables" | "garage" | "levels">("garage");
 
-  // Note: Mastery unlock logic is now handled centrally in saveMatchResults (store.ts)
-  // to avoid state overwrite race conditions.
-  useEffect(() => {
-    // This effect now only handles local logic or can be removed if not needed for UI
-  }, [profile.highScore]);
+  // Calculate currentXP and level for display
+  const totalXP = calculateXP(profile.enemiesKilled || 0, (profile.playedMatches || profile.totalGames || 0));
+  const currentLevel = calculateLevel(totalXP);
 
   const handleBuyUpgrade = async (id: keyof typeof profile.upgrades, basePrice: number) => {
     if (!profile) return;
@@ -396,6 +498,12 @@ export default function ShopScreen() {
           Consumíveis
         </button>
         <button 
+          className={`px-4 py-3 text-xs md:text-sm font-bold tracking-widest uppercase transition-all rounded-xl whitespace-nowrap flex items-center gap-2 ${activeTab === 'levels' ? 'bg-gradient-to-r from-[#00ffaa] to-[#00d2ff] text-white shadow-[0_0_15px_rgba(0,255,170,0.4)]' : 'text-white/50 hover:bg-white/5'}`}
+          onClick={() => setActiveTab("levels")}
+        >
+          <Star className="w-4 h-4" /> Níveis
+        </button>
+        <button 
           className={`px-4 py-3 text-xs md:text-sm font-bold tracking-widest uppercase transition-all rounded-xl whitespace-nowrap flex items-center gap-2 ${activeTab === 'mastery' ? 'bg-gradient-to-r from-[#facc15] to-[#ca8a04] text-white shadow-[0_0_15px_rgba(250,204,21,0.4)]' : 'text-white/50 hover:bg-white/5'}`}
           onClick={() => setActiveTab("mastery")}
         >
@@ -567,7 +675,7 @@ export default function ShopScreen() {
 
           {activeTab === "weapons" && (
             <motion.div key="weapons" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} className="flex flex-col gap-4">
-              {WEAPONS.map(w => {
+              {WEAPONS.filter(w => !w.isMilestone).map(w => {
                  const isOwned = profile?.unlockedWeapons?.includes(w.id);
                  const isEquipped = profile?.equippedWeapon === w.id;
                  const canAfford = (profile?.balance || 0) >= w.cost;
@@ -706,6 +814,102 @@ export default function ShopScreen() {
                      </div>
                   );
                })}
+            </motion.div>
+          )}
+
+          {activeTab === "levels" && (
+            <motion.div key="levels" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="flex flex-col gap-4">
+              <div className="bg-[#00ffaa]/10 border border-[#00ffaa]/30 p-4 rounded-xl mb-2">
+                 <p className="text-[#00ffaa] text-xs font-bold text-center tracking-widest uppercase">Trilha de Glória: Evolua seu nível de piloto para desbloquear estas recompensas lendárias.</p>
+              </div>
+              
+              {/* Combine and show all milestone items */}
+              {[
+                ...SHIPS_CONFIG.filter(s => s.isMilestone).map(s => ({ ...s, category: "ship" as const })),
+                ...WEAPONS.filter(w => w.isMilestone).map(w => ({ ...w, category: "weapon" as const })),
+                ...SKINS_CONFIG.filter(s => s.isMilestone).map(s => ({ ...s, category: "skin" as const })),
+                ...MILESTONES_REWARDS.filter(m => m.type === "trail_color" || m.type === "bullet_color").map(m => ({
+                  id: m.itemId,
+                  name: m.name,
+                  levelRequired: m.level,
+                  category: m.type as "trail_color" | "bullet_color",
+                  desc: m.description,
+                  value: m.value
+                }))
+              ].sort((a, b) => (a.levelRequired || 0) - (b.levelRequired || 0)).map((item) => {
+                const isReached = currentLevel >= (item.levelRequired || 0);
+                
+                const isEquipped = item.category === "ship" ? profile.equippedShip === item.id :
+                                   item.category === "weapon" ? profile.equippedWeapon === item.id :
+                                   item.category === "skin" ? profile.equippedSkin === item.id :
+                                   item.category === "trail_color" ? profile.equippedTrailColor === item.id :
+                                   profile.equippedBulletColor === item.id;
+
+                const Icon = item.category === "ship" ? Rocket : 
+                            item.category === "weapon" ? Sword : 
+                            item.category === "skin" ? Palette :
+                            item.category === "trail_color" ? Zap : Target;
+
+                const colorClass = item.category === "ship" ? "text-[#00d2ff]" : 
+                                  item.category === "weapon" ? "text-orange-400" : 
+                                  item.category === "skin" ? "text-[#c084fc]" :
+                                  item.category === "trail_color" ? "text-[#00ffaa]" : "text-yellow-400";
+
+                return (
+                  <div key={`${item.category}-${item.id}`} className={`flex flex-col p-4 rounded-[1.5rem] bg-gradient-to-br from-white/5 to-white/5 border ${isReached ? "border-[#00ffaa]/30" : "border-white/5 opacity-60"} shadow-lg relative overflow-hidden`}>
+                    <div className="flex justify-between items-start mb-3">
+                      <div className="flex items-center gap-3">
+                        <div className={`w-12 h-12 rounded-2xl flex items-center justify-center bg-black/40 border border-white/10 ${isReached ? colorClass : "text-white/20"}`}>
+                           {isReached ? <Icon className="w-6 h-6" /> : <Lock className="w-6 h-6" />}
+                        </div>
+                        <div>
+                           <div className="flex items-center gap-2">
+                             <h4 className="font-bold text-white uppercase text-sm tracking-wider">{item.name}</h4>
+                             <span className={`text-[10px] font-black px-2 py-0.5 rounded-md ${isReached ? "bg-[#00ffaa]/20 text-[#00ffaa]" : "bg-white/10 text-white/40"}`}>
+                               Nível {item.levelRequired}
+                             </span>
+                           </div>
+                           <p className="text-[10px] text-[#9aaec2] leading-tight mt-0.5">{(item as any).description || (item as any).desc}</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {isReached ? (
+                       <Button
+                         variant={isEquipped ? "secondary" : "primary"}
+                         className="py-2.5 text-sm w-full"
+                         onClick={async () => {
+                           try {
+                             if (item.category === "ship") {
+                               await equipShip(item.id);
+                             } else if (item.category === "weapon") {
+                               await updateProfile({ equippedWeapon: item.id });
+                             } else if (item.category === "skin") {
+                               await updateProfile({ equippedSkin: item.id });
+                             } else if (item.category === "trail_color") {
+                               await updateProfile({ equippedTrailColor: item.id });
+                             } else if (item.category === "bullet_color") {
+                               await updateProfile({ equippedBulletColor: item.id });
+                             }
+                           } catch (error) {
+                             console.error("Erro ao equipar item de recompensa:", error);
+                           }
+                         }}
+                       >
+                         {isEquipped ? "Equipado" : "Equipar"}
+                       </Button>
+                    ) : (
+                       <Button
+                         variant="secondary"
+                         className="py-2.5 text-sm w-full"
+                         disabled
+                       >
+                         Bloqueado (Alcance Nível {item.levelRequired})
+                       </Button>
+                    )}
+                  </div>
+                );
+              })}
             </motion.div>
           )}
 

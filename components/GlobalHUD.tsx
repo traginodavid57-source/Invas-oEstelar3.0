@@ -19,6 +19,7 @@ import { useState, useEffect } from "react";
 import Button from "./ui/Button";
 import RewardsModal from "./RewardsModal";
 import AdminPanel from "./AdminPanel";
+import GloryTrailModal from "./GloryTrailModal";
 import { 
   doc, 
   updateDoc, 
@@ -55,7 +56,9 @@ export default function GlobalHUD() {
     activeEvent,
     updateProfile,
     gainCoins,
+    saveMatchResults,
     gameMode,
+    currentEnemies,
     currentSector,
     isBossActive,
     bossHp,
@@ -146,6 +149,7 @@ export default function GlobalHUD() {
   }, [showAchievementAlert, setShowAchievementAlert]);
 
   const [gift, setGift] = useState<{ type: string; amount: string | number; sender: string } | null>(null);
+  const { isGloryTrailOpen, setIsGloryTrailOpen } = useGameStore();
 
   const [showAdminAuth, setShowAdminAuth] = useState(false);
   const [adminPassword, setAdminPassword] = useState("");
@@ -197,6 +201,10 @@ export default function GlobalHUD() {
       setAdminPassword("");
       setAuthError(false);
       setIsAdminOpen(true);
+      // Auto-pause for admin convenience if playing
+      if (screen === "game" && !isPaused) {
+        setIsPaused(true);
+      }
     } else {
       setAuthError(true);
     }
@@ -348,6 +356,8 @@ export default function GlobalHUD() {
         )}
       </AnimatePresence>
 
+      <GloryTrailModal />
+
       <div className="absolute top-0 left-0 w-full p-6 z-50 flex justify-between items-start pointer-events-none">
         {/* Weather Alert - v8.1 FIXED */}
         <AnimatePresence>
@@ -423,7 +433,7 @@ export default function GlobalHUD() {
                    <span className="text-[8px] text-white/40 uppercase tracking-widest font-bold">Moedas</span>
                 </div>
                 <div className="flex flex-col">
-                   <div className="flex items-center gap-1.5">
+                   <div className="flex items-center gap-1.5 cursor-pointer hover:scale-105 transition-transform" onClick={() => setIsGloryTrailOpen(true)}>
                      <Target className="w-3.5 h-3.5 text-[#c084fc]" />
                      <span className="text-white text-sm font-bold font-mono">{Number(currentLevel || 1)}</span>
                    </div>
@@ -702,7 +712,15 @@ export default function GlobalHUD() {
               </Button>
               <Button
                 variant="danger"
-                onClick={() => {
+                onClick={async () => {
+                  // v8.2 Precision Save
+                  if (currentScore > 0 || currentBalance > 0) {
+                     await saveMatchResults({
+                        score: currentScore,
+                        balance: currentBalance,
+                        enemies: currentEnemies
+                     });
+                  }
                   setIsPaused(false);
                   setScreen("menu");
                 }}
@@ -945,7 +963,13 @@ export default function GlobalHUD() {
             >
               {/* BOTÃO X CORRIGIDO - Agora com Z-Index alto */}
               <button 
-                onClick={() => setIsAdminOpen(false)}
+                onClick={() => {
+                  setIsAdminOpen(false);
+                  // Resume game if it was in game screen
+                  if (screen === "game") {
+                    setIsPaused(false);
+                  }
+                }}
                 className="sticky top-0 float-right w-10 h-10 bg-black/80 rounded-full flex items-center justify-center text-white border border-white/20 z-[150] hover:bg-black/90 transition-all pointer-events-auto"
               >
                 <X className="w-5 h-5" />
