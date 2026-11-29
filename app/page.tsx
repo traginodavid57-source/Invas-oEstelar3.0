@@ -112,8 +112,10 @@ export default function Home() {
 
         {/* Game Canvas is always mounted, but pushed behind when not in 'game' so it can keep its state or background stars */}
         {(screen !== 'auth') && (
-          <div className={`absolute inset-0 z-0 ${screen !== 'game' ? 'opacity-30 pointer-events-none' : ''}`}>
-            <GameCanvas active={screen === 'game'} />
+          <div className="absolute inset-0 z-0 flex justify-center bg-[#020105] pointer-events-none">
+            <div className={`w-full max-w-[640px] h-full relative border-x border-white/5 bg-[#05020a] overflow-hidden ${screen !== 'game' ? 'opacity-30' : 'pointer-events-auto'}`}>
+              <GameCanvas active={screen === 'game'} />
+            </div>
           </div>
         )}
       </main>

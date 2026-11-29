@@ -1,3 +1,10 @@
+# 🎖️ INVASÃO ESTELAR - v8.3 (LEGACY TABLET SUPPORT)
+- Otimização de renderização e compatibilidade de texturas para navegadores e engines antigas (Android 4.4.4 / Chrome desatualizado).
+- Ajuste de layout responsivo e posicionamento de controles para telas de tablet.
+- Implementação de fallbacks visuais de segurança para evitar telas invisíveis ou sem textura.
+
+---
+
 # 🎖️ INVASÃO ESTELAR - v8.2 (UI REFINEMENT & STATS FIX)
 - Título de patente posicionado ao lado do nome especificamente na aba de Perfil.
 - Menu Inicial preservado conforme o design original solicitado.

@@ -24,14 +24,22 @@ body {
 }
 
 .glass {
+  background: #120e22; /* Deep solid fallback for old Android browsers */
+  background: rgba(18, 14, 34, 0.85); /* Modern translucent background */
   background: var(--glass);
+  -webkit-backdrop-filter: blur(15px);
   backdrop-filter: blur(15px);
+  border: 1px solid rgba(255, 255, 255, 0.12); /* Solid border fallback */
   border: 1px solid var(--glass-border);
 }
 
 .glass-panel {
+  background: #0a0715; /* Deep solid fallback */
+  background: rgba(10, 7, 21, 0.95); /* Modern translucent background */
   background: var(--glass);
+  -webkit-backdrop-filter: blur(15px);
   backdrop-filter: blur(15px);
+  border: 1px solid rgba(255, 255, 255, 0.12); /* Solid border fallback */
   border: 1px solid var(--glass-border);
 }
 

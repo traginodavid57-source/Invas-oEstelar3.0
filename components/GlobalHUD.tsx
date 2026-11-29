@@ -358,7 +358,7 @@ export default function GlobalHUD() {
 
       <GloryTrailModal />
 
-      <div className="absolute top-0 left-0 w-full p-6 z-50 flex justify-between items-start pointer-events-none">
+      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-[640px] p-6 z-50 flex justify-between items-start pointer-events-none">
         {/* Weather Alert - v8.1 FIXED */}
         <AnimatePresence>
           {screen === "game" && showClimateAlert && activeEvent && (
@@ -366,7 +366,7 @@ export default function GlobalHUD() {
               initial={{ opacity: 0, y: -50, scale: 0.8 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, scale: 1.2, transition: { duration: 0.3 } }}
-              className="fixed top-24 left-1/2 -translate-x-1/2 z-[9999] bg-gradient-to-b from-red-600/30 to-red-900/60 backdrop-blur-2xl border-2 border-red-500/80 px-8 py-5 rounded-3xl flex flex-col items-center gap-2 shadow-[0_0_50px_rgba(239,68,68,0.6)] min-w-[300px]"
+              className="fixed top-24 left-1/2 -translate-x-1/2 z-[9999] bg-[#3a0808]/95 sm:bg-gradient-to-b sm:from-red-600/30 sm:to-red-900/60 backdrop-blur-2xl border-2 border-red-500/80 px-8 py-5 rounded-3xl flex flex-col items-center gap-2 shadow-[0_0_50px_rgba(239,68,68,0.6)] min-w-[300px]"
             >
               <div className="flex items-center gap-3">
                  <div className="w-4 h-4 rounded-full bg-red-500 animate-ping" />
@@ -389,7 +389,7 @@ export default function GlobalHUD() {
             <motion.div
               initial={{ x: -100, opacity: 0 }}
               animate={{ x: 0, opacity: 1 }}
-              className="pointer-events-auto bg-black/40 backdrop-blur-md border border-white/20 rounded-2xl p-4 flex flex-col gap-3 min-w-[160px] shadow-[0_8px_32px_0_rgba(0,0,0,0.8)]"
+              className="pointer-events-auto bg-[#110e1f]/95 sm:bg-black/40 backdrop-blur-md border border-white/20 rounded-2xl p-4 flex flex-col gap-3 min-w-[160px] shadow-[0_8px_32px_0_rgba(0,0,0,0.8)]"
             >
               <div className="flex flex-col">
                 <span className="text-[10px] text-[#00d2ff] uppercase tracking-[0.2em] font-orbitron font-bold opacity-80">
@@ -473,7 +473,7 @@ export default function GlobalHUD() {
                 initial={{ x: -100, opacity: 0 }}
                 animate={{ x: 0, opacity: 1 }}
                 exit={{ x: -100, opacity: 0 }}
-                className="pointer-events-auto bg-black/40 backdrop-blur-md border border-purple-500/30 rounded-2xl p-4 flex flex-col gap-3 min-w-[140px]"
+                className="pointer-events-auto bg-[#180f2d]/95 sm:bg-black/40 backdrop-blur-md border border-purple-500/30 rounded-2xl p-4 flex flex-col gap-3 min-w-[140px]"
               >
                 <div className="flex flex-col">
                   <span className="text-[10px] text-purple-400 uppercase tracking-widest font-bold">Aliado</span>
@@ -615,14 +615,14 @@ export default function GlobalHUD() {
       </div>
 
       {/* Global Chat Interface (Bottom Left) */}
-      <div className="fixed bottom-6 left-6 z-[100] flex flex-col gap-3 pointer-events-none">
+      <div className="fixed bottom-6 left-4 md:left-[calc(50%-300px)] z-[100] flex flex-col gap-3 pointer-events-none">
         <AnimatePresence>
           {isChatOpen && (
             <motion.div
               initial={{ opacity: 0, y: 20, scale: 0.9 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 20, scale: 0.9 }}
-              className="w-64 h-80 glass rounded-2xl border border-white/20 shadow-2xl flex flex-col pointer-events-auto overflow-hidden bg-black/60 backdrop-blur-xl"
+              className="w-64 h-80 glass rounded-2xl border border-white/20 shadow-2xl flex flex-col pointer-events-auto overflow-hidden bg-[#0d0a17]/95 sm:bg-black/60 backdrop-blur-xl"
             >
                <div className="p-3 border-b border-white/10 flex justify-between items-center bg-gradient-to-r from-[#00d2ff]/10 to-transparent">
                   <span className="text-[10px] font-black text-white uppercase tracking-[0.2em] font-orbitron">Chat Global</span>
@@ -1082,7 +1082,7 @@ export default function GlobalHUD() {
       {/* Quick Access Inventory HUD */}
       <AnimatePresence>
         {screen === "game" && profile.inventory && (
-          <div className="fixed bottom-32 sm:bottom-6 right-6 z-[101] flex flex-col items-end gap-3 pointer-events-auto">
+          <div className="fixed bottom-32 sm:bottom-6 right-4 md:right-[calc(50%-300px)] z-[101] flex flex-col items-end gap-3 pointer-events-auto">
             {/* Retractable Menu */}
             <AnimatePresence>
               {isInventoryOpen && (
@@ -1090,7 +1090,7 @@ export default function GlobalHUD() {
                   initial={{ opacity: 0, scale: 0.8, y: 20 }}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   exit={{ opacity: 0, scale: 0.8, y: 20 }}
-                  className="bg-black/90 backdrop-blur-2xl border border-white/20 p-3 rounded-3xl shadow-[0_0_50px_rgba(0,0,0,0.8)] flex flex-col gap-2 mb-2 min-w-[180px]"
+                  className="bg-[#0b0814]/95 sm:bg-black/90 backdrop-blur-2xl border border-white/20 p-3 rounded-3xl shadow-[0_0_50px_rgba(0,0,0,0.8)] flex flex-col gap-2 mb-2 min-w-[180px]"
                 >
                   {(['escudo_manual', 'bomba_limpeza', 'super_tiro'] as const).map((itemId, idx) => {
                     const qty = profile.inventory[itemId] || 0;

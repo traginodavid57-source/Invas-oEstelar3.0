@@ -574,6 +574,27 @@ export default function GameCanvas({ active }: { active: boolean }) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    // Detect legacy devices, old browsers, or tablet series (including Samsung SM-T range with Android 4.4.4)
+    const isLegacy = typeof navigator !== "undefined" && (
+      /Android 4/i.test(navigator.userAgent) ||
+      /Chrome\/[0-6]/i.test(navigator.userAgent) ||
+      /Windows NT 5/i.test(navigator.userAgent) ||
+      /SM-T/i.test(navigator.userAgent) ||
+      /iPad/i.test(navigator.userAgent)
+    );
+
+    if (isLegacy) {
+      try {
+        Object.defineProperty(ctx, 'shadowBlur', {
+          get: () => 0,
+          set: () => {},
+          configurable: true
+        });
+      } catch (e) {
+        console.warn("Could not patch shadowBlur proto context", e);
+      }
+    }
+
     let animationFrameId: number;
     let audioCtx: AudioContext | null = null;
 
@@ -798,8 +819,14 @@ export default function GameCanvas({ active }: { active: boolean }) {
     };
 
     const resizeCanvas = () => {
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
+      const parent = canvas.parentElement;
+      if (parent) {
+        canvas.width = parent.clientWidth || window.innerWidth;
+        canvas.height = parent.clientHeight || window.innerHeight;
+      } else {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+      }
       s.jogador.y = canvas.height - 150;
       manterNaveNaTela();
     };
@@ -898,7 +925,8 @@ export default function GameCanvas({ active }: { active: boolean }) {
 
     const criarExplosao = (x: number, y: number, cor: string, quant = 18) => {
       audio.playSFX("explosion");
-      for (let i = 0; i < quant; i++)
+      const finalQuant = isLegacy ? Math.min(6, Math.floor(quant / 3)) : quant;
+      for (let i = 0; i < finalQuant; i++)
         s.particulas.push(new Particula(x, y, cor));
     };
 
@@ -1959,7 +1987,8 @@ export default function GameCanvas({ active }: { active: boolean }) {
       s.drone.lastShot = 0;
 
       s.estrelasFundo = [];
-      for (let i = 0; i < 100; i++)
+      const starsCount = isLegacy ? 40 : 100;
+      for (let i = 0; i < starsCount; i++)
         s.estrelasFundo.push({
           x: Math.random() * canvas.width,
           y: Math.random() * canvas.height,
